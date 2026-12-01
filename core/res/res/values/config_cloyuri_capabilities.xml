@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Devices opt in through their own framework overlay. -->
+    <bool name="config_cloyuriThreeFingerScreenshotSupported">false</bool>
+    <bool name="config_cloyuriAdvancedHotspotSupported">false</bool>
+    <string name="config_cloyuriDcDimmingService" translatable="false"></string>
+</resources>

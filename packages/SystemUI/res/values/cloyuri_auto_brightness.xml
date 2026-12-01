@@ -1,0 +1,5 @@
+<resources>
+    <string name="cloyuri_auto_brightness">Automatic brightness</string>
+    <string name="cloyuri_auto_brightness_on">On</string>
+    <string name="cloyuri_auto_brightness_off">Off</string>
+</resources>

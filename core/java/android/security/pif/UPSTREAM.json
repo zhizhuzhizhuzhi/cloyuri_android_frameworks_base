@@ -1,0 +1,9 @@
+{
+  "repository": "https://github.com/VoltageOS/frameworks_base_new",
+  "revision": "6cb12a1f50ec579923a2ea0bd2c4db754f05a721",
+  "files": [
+    "core/java/android/security/pif/PlayIntegritySpoofService.java",
+    "core/jni/android_os_SystemProperties.cpp"
+  ],
+  "integration": "Per-user Settings configuration, Google process entry point, native property virtualization"
+}

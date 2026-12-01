@@ -1,0 +1,111 @@
+{
+  "path": "frameworks/base",
+  "repository": "cloyuri_android_frameworks_base",
+  "source_revision": "fd8813355ece2ab0eea3378dd577cc5eb70e042b",
+  "history": "current source snapshot; upstream ancestry is not included",
+  "excluded_files": [
+    {
+      "path": "cmds/incidentd/testdata/morethan96MB.txt",
+      "git_blob": "b3a9fdb4e5c5b97b6d3d87037b1234ad840efed3",
+      "size": 100798464,
+      "reason": "oversized binary dependency requiring separate distribution"
+    }
+  ],
+  "verified_upstream_test_keys": [
+    {
+      "path": "services/tests/security/trusttoken/testdata/root_1",
+      "blob": "5b40486592461c1ad7dd1b7ef3cc135308f6e755",
+      "verification": "identical object in original platform upstream repository"
+    },
+    {
+      "path": "services/tests/servicestests/certs/keyset_B.pk8",
+      "blob": "839d96cb86226f5793094a19f605b43def069cd1",
+      "verification": "identical object in original platform upstream repository"
+    },
+    {
+      "path": "core/tests/coretests/certs/unit_test_diff.pk8",
+      "blob": "a85ec86b6545b006909bf24d800c52feb6c30704",
+      "verification": "identical object in original platform upstream repository"
+    },
+    {
+      "path": "services/tests/security/trusttoken/testdata/root_2",
+      "blob": "06d43f1dddab5d44149e6a8b7ef194ad5443a333",
+      "verification": "identical object in original platform upstream repository"
+    },
+    {
+      "path": "services/tests/PackageManagerServiceTests/server/assets/PackageSignaturesTest/certs/ec-p256.pk8",
+      "blob": "f781c3083e5455d337428dd50c098ef925b0ed59",
+      "verification": "identical object in original platform upstream repository"
+    },
+    {
+      "path": "services/tests/security/trusttoken/testdata/root_1_intermediate_1_token_2_key",
+      "blob": "f12bbff0a63b6728e3c494571911b03e6915bb54",
+      "verification": "identical object in original platform upstream repository"
+    },
+    {
+      "path": "services/tests/servicestests/certs/keyset_A.pk8",
+      "blob": "407631376ed95fbd31e50d70deb9d0de656475aa",
+      "verification": "identical object in original platform upstream repository"
+    },
+    {
+      "path": "services/tests/apexsystemservices/apexes/test_com.android.server/test_com.android.server.pk8",
+      "blob": "ca4533325f00a6b170f9a542d030c92ed67b8958",
+      "verification": "identical object in original platform upstream repository"
+    },
+    {
+      "path": "services/tests/security/trusttoken/testdata/root_1_intermediate_1_token_1_key",
+      "blob": "a7d27649b7e78ec0372f1ca135705ed1170f083f",
+      "verification": "identical object in original platform upstream repository"
+    },
+    {
+      "path": "services/tests/security/trusttoken/testdata/root_1_intermediate_1_key",
+      "blob": "45f1c1663e2882870dc72674b39e7e6c4943ea1d",
+      "verification": "identical object in original platform upstream repository"
+    },
+    {
+      "path": "tools/signedconfig/debug_key.pem",
+      "blob": "17a1dff7170753079836665de03bccaeb003acdc",
+      "verification": "identical object in original platform upstream repository"
+    },
+    {
+      "path": "tests/UpdatableSystemFontTest/testdata/UpdatableSystemFontTestKey.pem",
+      "blob": "09bb1040f112e64aed6f467d2d161238bb8a3ff0",
+      "verification": "identical object in original platform upstream repository"
+    },
+    {
+      "path": "services/tests/apexsystemservices/apexes/test_com.android.server/test_com.android.server.pem",
+      "blob": "f391ef0ce224179e1f00f8da9368050ca1d35260",
+      "verification": "identical object in original platform upstream repository"
+    },
+    {
+      "path": "core/tests/coretests/certs/unit_test.pk8",
+      "blob": "f935e3e783401dac20570fabedde39d0b0e841e8",
+      "verification": "identical object in original platform upstream repository"
+    },
+    {
+      "path": "services/tests/security/trusttoken/testdata/root_2_intermediate_1_key",
+      "blob": "51b29b7b72516437af9da335149e19440cc27a08",
+      "verification": "identical object in original platform upstream repository"
+    },
+    {
+      "path": "services/tests/PackageManagerServiceTests/server/assets/PackageSignaturesTest/certs/ec-p256_3.pk8",
+      "blob": "d7309dd3f02406ad61209758fd0002526b8fcf8c",
+      "verification": "identical object in original platform upstream repository"
+    },
+    {
+      "path": "core/tests/overlaytests/remount/test-apps/certs/rro-remounted-test-a.pk8",
+      "blob": "aa6cc97d07f6d000f60721f7fbdf47b2e67a19e3",
+      "verification": "identical object in original platform upstream repository"
+    },
+    {
+      "path": "services/tests/PackageManagerServiceTests/server/assets/PackageSignaturesTest/certs/ec-p256_2.pk8",
+      "blob": "5e73f27847d2d49969975bf8af43617ec6bffae2",
+      "verification": "identical object in original platform upstream repository"
+    },
+    {
+      "path": "tests/FsVerityTest/testdata/ApkVerityTestKey.pem",
+      "blob": "f0746c162421c2deb6aa4a71960e97d3c4fefe45",
+      "verification": "identical object in original platform upstream repository"
+    }
+  ]
+}
