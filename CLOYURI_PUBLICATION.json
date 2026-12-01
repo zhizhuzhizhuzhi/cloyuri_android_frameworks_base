@@ -3,14 +3,7 @@
   "repository": "cloyuri_android_frameworks_base",
   "source_revision": "fd8813355ece2ab0eea3378dd577cc5eb70e042b",
   "history": "current source snapshot; upstream ancestry is not included",
-  "excluded_files": [
-    {
-      "path": "cmds/incidentd/testdata/morethan96MB.txt",
-      "git_blob": "b3a9fdb4e5c5b97b6d3d87037b1234ad840efed3",
-      "size": 100798464,
-      "reason": "oversized binary dependency requiring separate distribution"
-    }
-  ],
+  "excluded_files": [],
   "verified_upstream_test_keys": [
     {
       "path": "services/tests/security/trusttoken/testdata/root_1",
