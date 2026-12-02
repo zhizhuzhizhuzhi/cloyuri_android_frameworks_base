@@ -28,6 +28,10 @@ public final class NetworkSpeedView extends FrameLayout implements DarkIconDispa
         NetworkSpeedSampler.Listener {
     private static final String HIDDEN = "icon_blacklist";
     private static final String HIDE_WHEN_IDLE = "cloyuri_network_speed_hide_when_idle";
+    private static final String HIDE_THRESHOLD = "cloyuri_network_speed_hide_threshold";
+    private static final int DEFAULT_THRESHOLD_KB_PER_SECOND = 1;
+    private static final int MAX_THRESHOLD_KB_PER_SECOND = 10;
+
     private final TextView label;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final NetworkSpeedSampler sampler;
@@ -36,7 +40,8 @@ public final class NetworkSpeedView extends FrameLayout implements DarkIconDispa
     };
     private boolean sampling;
     private boolean hideWhenIdle;
-    private boolean hasTraffic;
+    private int thresholdBytesPerSecond;
+    private double bytesPerSecond;
     private boolean followBarTint;
 
     public NetworkSpeedView(Context context, AttributeSet attrs) {
@@ -73,6 +78,8 @@ public final class NetworkSpeedView extends FrameLayout implements DarkIconDispa
                 false, settings, UserHandle.USER_ALL);
         getContext().getContentResolver().registerContentObserver(
                 Settings.Secure.getUriFor(HIDE_WHEN_IDLE), false, settings, UserHandle.USER_ALL);
+        getContext().getContentResolver().registerContentObserver(
+                Settings.Secure.getUriFor(HIDE_THRESHOLD), false, settings, UserHandle.USER_ALL);
         syncVisibility();
     }
     private void syncVisibility() {
@@ -81,12 +88,17 @@ public final class NetworkSpeedView extends FrameLayout implements DarkIconDispa
         boolean hidden = blocked != null && Arrays.asList(blocked.split(",")).contains("network_speed");
         hideWhenIdle = Settings.Secure.getIntForUser(getContext().getContentResolver(),
                 HIDE_WHEN_IDLE, 0, UserHandle.USER_CURRENT) != 0;
+        int thresholdKbPerSecond = Settings.Secure.getIntForUser(getContext().getContentResolver(),
+                HIDE_THRESHOLD, DEFAULT_THRESHOLD_KB_PER_SECOND, UserHandle.USER_CURRENT);
+        thresholdBytesPerSecond = Math.clamp(thresholdKbPerSecond, DEFAULT_THRESHOLD_KB_PER_SECOND,
+                MAX_THRESHOLD_KB_PER_SECOND) * NetworkSpeedSampler.BYTES_PER_KILOBYTE;
         updateLabelVisibility();
         setVisibility(hidden ? View.GONE : View.VISIBLE);
     }
     private void updateLabelVisibility() {
         // Collapse only the label: stopping the host subscription would never detect new traffic.
-        label.setVisibility(hideWhenIdle && !hasTraffic ? View.GONE : View.VISIBLE);
+        label.setVisibility(hideWhenIdle && bytesPerSecond < thresholdBytesPerSecond
+                ? View.GONE : View.VISIBLE);
     }
     @Override protected void onDetachedFromWindow() {
         stop();
@@ -97,7 +109,7 @@ public final class NetworkSpeedView extends FrameLayout implements DarkIconDispa
     private void stop() {
         if (sampling) sampler.removeListener(this);
         sampling = false;
-        hasTraffic = false;
+        bytesPerSecond = 0;
         updateLabelVisibility();
     }
     @Override public void onVisibilityAggregated(boolean visible) {
@@ -108,9 +120,9 @@ public final class NetworkSpeedView extends FrameLayout implements DarkIconDispa
             sampler.addListener(this);
         }
     }
-    @Override public void onNetworkSpeed(String text, boolean active) {
+    @Override public void onNetworkSpeed(String text, double speed) {
         if (!sampling) return;
-        hasTraffic = active;
+        bytesPerSecond = speed;
         if (!text.contentEquals(label.getText())) label.setText(text);
         updateLabelVisibility();
     }

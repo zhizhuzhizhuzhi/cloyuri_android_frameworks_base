@@ -20,7 +20,8 @@ import java.util.concurrent.TimeUnit;
 
 /** One speed sample shared by the collapsed bar and expanded shade. */
 final class NetworkSpeedSampler {
-    interface Listener { void onNetworkSpeed(String label, boolean hasTraffic); }
+    interface Listener { void onNetworkSpeed(String label, double bytesPerSecond); }
+    static final int BYTES_PER_KILOBYTE = 1000;
     private static final String[] UNITS = {"B/s", "kB/s", "MB/s", "GB/s", "TB/s"};
     private static final long HANDOFF_GRACE_MS = 1500;
     private static NetworkSpeedSampler instance;
@@ -40,7 +41,7 @@ final class NetworkSpeedSampler {
     private int generation;
     private String latest = "";
     private long latestAt;
-    private boolean latestHasTraffic;
+    private double latestBytesPerSecond;
 
     private NetworkSpeedSampler(Context context) {
         connectivity = context.getSystemService(ConnectivityManager.class);
@@ -50,7 +51,7 @@ final class NetworkSpeedSampler {
         main.removeCallbacks(stopWhenUnused);
         listeners.add(listener);
         boolean fresh = SystemClock.elapsedRealtime() - latestAt <= 2500;
-        listener.onNetworkSpeed(fresh ? latest : "", fresh && latestHasTraffic);
+        listener.onNetworkSpeed(fresh ? latest : "", fresh ? latestBytesPerSecond : 0);
         if (job == null) {
             int session = ++generation;
             job = worker.scheduleWithFixedDelay(new Sample(session), 0, 1, TimeUnit.SECONDS);
@@ -74,7 +75,7 @@ final class NetworkSpeedSampler {
         job = null;
         latest = "";
         latestAt = 0;
-        latestHasTraffic = false;
+        latestBytesPerSecond = 0;
     }
 
     private final class Sample implements Runnable {
@@ -88,7 +89,7 @@ final class NetworkSpeedSampler {
 
         @Override public void run() {
             String label = "";
-            boolean hasTraffic = false;
+            double bytesPerSecond = 0;
             long now = SystemClock.elapsedRealtime();
             try {
                 Network network = connectivity.getActiveNetwork();
@@ -97,25 +98,29 @@ final class NetworkSpeedSampler {
                 long rx = iface == null ? -1 : TrafficStats.getRxBytes(iface);
                 long tx = iface == null ? -1 : TrafficStats.getTxBytes(iface);
                 boolean valid = rx >= 0 && tx >= 0;
-                double rate = 0;
                 if (network != null && network.equals(lastNetwork) && iface != null
                         && iface.equals(lastIface) && valid && lastRx >= 0 && lastTx >= 0
                         && rx >= lastRx && tx >= lastTx
                         && now > lastTime) {
-                    hasTraffic = rx > lastRx || tx > lastTx;
-                    rate = ((double) (rx - lastRx) + (tx - lastTx)) * 1000d / (now - lastTime);
+                    bytesPerSecond = ((double) (rx - lastRx) + (tx - lastTx))
+                            * 1000d / (now - lastTime);
                 }
                 lastNetwork = network;
                 lastIface = iface;
                 lastRx = rx;
                 lastTx = tx;
                 lastTime = now;
+                double rate = bytesPerSecond;
                 int unit = 0;
-                while (rate >= 1000 && unit < UNITS.length - 1) { rate /= 1000; unit++; }
+                while (rate >= BYTES_PER_KILOBYTE && unit < UNITS.length - 1) {
+                    rate /= BYTES_PER_KILOBYTE;
+                    unit++;
+                }
                 format.setMaximumFractionDigits(unit > 0 && rate < 10 ? 1 : 0);
                 if (valid) label = format.format(rate) + "\n" + UNITS[unit];
             } catch (RuntimeException unavailable) {
                 // A transient connectivity-service failure must not terminate the periodic job.
+                bytesPerSecond = 0;
                 lastNetwork = null;
                 lastIface = null;
                 lastRx = -1;
@@ -123,13 +128,13 @@ final class NetworkSpeedSampler {
                 lastTime = now;
             }
             String result = label;
-            boolean active = hasTraffic;
+            double measuredSpeed = bytesPerSecond;
             main.post(() -> {
                 if (session != generation) return;
                 latest = result;
                 latestAt = now;
-                latestHasTraffic = active;
-                for (Listener listener : listeners) listener.onNetworkSpeed(result, active);
+                latestBytesPerSecond = measuredSpeed;
+                for (Listener listener : listeners) listener.onNetworkSpeed(result, measuredSpeed);
             });
         }
     }

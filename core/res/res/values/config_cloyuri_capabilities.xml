@@ -4,4 +4,8 @@
     <bool name="config_cloyuriThreeFingerScreenshotSupported">false</bool>
     <bool name="config_cloyuriAdvancedHotspotSupported">false</bool>
     <string name="config_cloyuriDcDimmingService" translatable="false"></string>
+
+    <java-symbol type="bool" name="config_cloyuriThreeFingerScreenshotSupported" />
+    <java-symbol type="bool" name="config_cloyuriAdvancedHotspotSupported" />
+    <java-symbol type="string" name="config_cloyuriDcDimmingService" />
 </resources>
