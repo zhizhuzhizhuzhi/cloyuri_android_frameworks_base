@@ -1,11 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Devices opt in through their own framework overlay. -->
+    <!-- Products can override these defaults through framework overlays. -->
     <bool name="config_cloyuriThreeFingerScreenshotSupported">false</bool>
-    <bool name="config_cloyuriAdvancedHotspotSupported">false</bool>
+    <!-- Settings filters radio options using the runtime SoftApCapability. -->
+    <bool name="config_cloyuriAdvancedHotspotSupported">true</bool>
     <string name="config_cloyuriDcDimmingService" translatable="false"></string>
 
     <java-symbol type="bool" name="config_cloyuriThreeFingerScreenshotSupported" />
     <java-symbol type="bool" name="config_cloyuriAdvancedHotspotSupported" />
     <java-symbol type="string" name="config_cloyuriDcDimmingService" />
+
+    <!-- Visual and performance tuning declared by device overlays. -->
+    <integer name="config_cloyuriUdfpsBackgroundScalePercent">100</integer>
+    <bool name="config_cloyuriGlobalBlurPreferenceEnabled">false</bool>
+    <integer name="config_cloyuriOverviewTaskPoolInitialSize">10</integer>
+    <bool name="config_cloyuriSkipScreenshotOnHomeGesture">false</bool>
+    <bool name="config_cloyuriSmoothHomeGestureDrag">false</bool>
+
+    <java-symbol type="integer" name="config_cloyuriUdfpsBackgroundScalePercent" />
+    <java-symbol type="bool" name="config_cloyuriGlobalBlurPreferenceEnabled" />
+    <java-symbol type="integer" name="config_cloyuriOverviewTaskPoolInitialSize" />
+    <java-symbol type="bool" name="config_cloyuriSkipScreenshotOnHomeGesture" />
+    <java-symbol type="bool" name="config_cloyuriSmoothHomeGestureDrag" />
+    <!-- Packages whose windows must follow the system brightness policy. -->
+    <string-array name="config_cloyuriIgnoreWindowBrightnessPackages" translatable="false" />
+    <java-symbol type="array" name="config_cloyuriIgnoreWindowBrightnessPackages" />
 </resources>
