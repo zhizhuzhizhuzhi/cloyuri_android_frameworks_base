@@ -729,6 +729,17 @@ public class ResourcesManager {
     protected @Nullable AssetManager createAssetManager(@NonNull final ResourcesKey key,
             @Nullable ApkAssetsSupplier apkSupplier) {
         final AssetManager.Builder builder = new AssetManager.Builder().setNoInit();
+        if (android.os.SystemProperties.getBoolean("ro.cloyuri.compat.camera", false) && key.mResDir != null
+                && (key.mResDir.contains("/HonorCamera/")
+                    || key.mResDir.contains("/com.hihonor.camera-"))) {
+            try {
+                builder.addApkAssets(ApkAssets.loadFromPath(
+                        "/system_ext/etc/honor-camera/honor-framework-res.apk"));
+            } catch (IOException e) {
+                Log.e(TAG, "HONOR camera extension resources unavailable", e);
+            }
+        }
+
 
         final ArrayList<ApkKey> apkKeys = extractApkKeys(key);
         for (int i = 0, n = apkKeys.size(); i < n; i++) {

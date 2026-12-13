@@ -4,6 +4,7 @@ package com.android.server.vibrator;
 import static android.os.Vibrator.VIBRATION_EFFECT_SUPPORT_YES;
 
 import android.hardware.vibrator.IVibrator;
+import android.os.SystemProperties;
 import android.os.VibrationEffect;
 import android.os.VibratorInfo;
 import android.os.vibrator.PrebakedSegment;
@@ -22,6 +23,8 @@ import java.util.List;
  */
 final class LraPrebakedAdapter implements VibrationSegmentsAdapter {
     private static final long MAX_PREBAKED_RUN_MS = 450L;
+    private final boolean mPreserveWaveforms = SystemProperties.getBoolean(
+            "ro.cloyuri.compat.preserve_vibration_waveforms", false);
 
     @Override
     public int adaptToVibrator(VibratorInfo info, List<VibrationEffectSegment> segments,
@@ -62,7 +65,7 @@ final class LraPrebakedAdapter implements VibrationSegmentsAdapter {
                 continue;
             }
 
-            if (seg instanceof StepSegment step && isActiveStep(step)) {
+            if (!mPreserveWaveforms && seg instanceof StepSegment step && isActiveStep(step)) {
                 int runStart = i;
                 long totalDuration = 0L;
                 float peakAmp = 0f;

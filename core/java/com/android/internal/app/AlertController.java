@@ -303,6 +303,12 @@ public class AlertController {
     public void installContent() {
         int contentView = selectContentView();
         mWindow.setContentView(contentView);
+        // The stock Honor camera can supply a themed layout that lacks the
+        // platform alert panels. Keep its message and actions on the AOSP layout.
+        if ("com.hihonor.camera".equals(mContext.getPackageName())
+                && mWindow.findViewById(R.id.parentPanel) == null) {
+            mWindow.setContentView(R.layout.alert_dialog);
+        }
         setupView();
     }
 

@@ -591,16 +591,21 @@ public class VibratorInfo implements Parcelable {
 
             mResonantFrequencyHz = resonantFrequencyHz;
 
+            boolean hasValidResonance =
+                    Float.isNaN(resonantFrequencyHz) || (resonantFrequencyHz > 0);
             boolean isValid = (frequenciesHz != null && outputAccelerationsGs != null)
                     && (frequenciesHz.length == outputAccelerationsGs.length)
                     && (frequenciesHz.length > 0)
-                    && (Float.isNaN(resonantFrequencyHz) || (resonantFrequencyHz > 0));
+                    && hasValidResonance;
 
             if (!isValid) {
-                Slog.e(TAG, "Invalid frequency profile received from HAL."
-                        + " resonantFrequencyHz=" + resonantFrequencyHz
-                        + ", frequenciesHz=" + Arrays.toString(frequenciesHz)
-                        + ", outputAccelerationsGs=" + Arrays.toString(outputAccelerationsGs));
+                // Both arrays are absent when a vibrator has no frequency control.
+                if (frequenciesHz != null || outputAccelerationsGs != null || !hasValidResonance) {
+                    Slog.e(TAG, "Invalid frequency profile received from HAL."
+                            + " resonantFrequencyHz=" + resonantFrequencyHz
+                            + ", frequenciesHz=" + Arrays.toString(frequenciesHz)
+                            + ", outputAccelerationsGs=" + Arrays.toString(outputAccelerationsGs));
+                }
 
                 mFrequenciesHz = null;
                 mOutputAccelerationsGs = null;

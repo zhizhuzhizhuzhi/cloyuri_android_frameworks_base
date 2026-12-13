@@ -19,6 +19,7 @@
 #include <SkData.h>
 #include <SkRefCnt.h>
 #include <SkString.h>
+#include <android-base/properties.h>
 #include <com_android_graphics_hwui_flags.h>
 #include <ganesh/GrDirectContext.h>
 #include <log/log.h>
@@ -36,6 +37,17 @@ namespace hwui_flags = com::android::graphics::hwui::flags;
 namespace {
 
 constexpr size_t kMaxPipelineSizeBytes = 2 * 1024 * 1024;
+bool usesSeparatePipelineCache() {
+#ifdef __ANDROID__
+    static const bool productOptIn =
+            android::base::GetBoolProperty("ro.hwui.use_separate_pipeline_cache", false);
+    if (productOptIn) {
+        return true;
+    }
+#endif
+    return hwui_flags::separate_pipeline_cache();
+}
+
 
 }  // namespace
 
@@ -50,7 +62,7 @@ PersistentGraphicsCache& PersistentGraphicsCache::get() {
 
 void PersistentGraphicsCache::initPipelineCache(std::string path,
                                                 useconds_t writeThrottleInterval) {
-    if (!hwui_flags::separate_pipeline_cache()) {
+    if (!usesSeparatePipelineCache()) {
         return;
     }
 
@@ -85,7 +97,7 @@ void PersistentGraphicsCache::onVkFrameFlushed(GrDirectContext* context) {
 }
 
 void PersistentGraphicsCache::onVkFrameFlushed(GrDirectContextWrapper* context) {
-    if (!hwui_flags::separate_pipeline_cache()) {
+    if (!usesSeparatePipelineCache()) {
         ShaderCache::get().onVkFrameFlushed(context->unwrap());
         return;
     }
@@ -97,7 +109,7 @@ void PersistentGraphicsCache::onVkFrameFlushed(GrDirectContextWrapper* context) 
 }
 
 sk_sp<SkData> PersistentGraphicsCache::load(const SkData& key) {
-    if (!hwui_flags::separate_pipeline_cache()) {
+    if (!usesSeparatePipelineCache()) {
         return ShaderCache::get().load(key);
     }
 
@@ -115,7 +127,7 @@ sk_sp<SkData> PersistentGraphicsCache::load(const SkData& key) {
 
 void PersistentGraphicsCache::store(const SkData& key, const SkData& data,
                                     const SkString& description) {
-    if (!hwui_flags::separate_pipeline_cache()) {
+    if (!usesSeparatePipelineCache()) {
         ShaderCache::get().store(key, data, description);
         return;
     }

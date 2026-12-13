@@ -291,9 +291,52 @@ public final class CameraManager {
      */
     @NonNull
     public String[] getCameraIdList() throws CameraAccessException {
-        return CameraManagerGlobal.get().getCameraIdList(mContext.getDeviceId(),
-                getDevicePolicyFromContext(mContext));
+        return getHonorSceneCameraIds(CameraManagerGlobal.get().getCameraIdList(
+                mContext.getDeviceId(), getDevicePolicyFromContext(mContext)));
     }
+
+    /** HONOR's own app enumerates scene metadata in addition to public devices. */
+    private String[] getHonorSceneCameraIds(String[] publicIds) {
+        if (!android.os.SystemProperties.getBoolean("ro.cloyuri.compat.camera", false)
+                || !"com.hihonor.camera".equals(mContext.getOpPackageName())) {
+            return publicIds;
+        }
+        final java.util.LinkedHashSet<String> result = new java.util.LinkedHashSet<>(
+                java.util.Arrays.asList(publicIds));
+        final java.util.ArrayList<String> pending = new java.util.ArrayList<>();
+        try {
+            CameraCharacteristics base = getCameraCharacteristics("0");
+            int[] mapping = base.get(new CameraCharacteristics.Key<int[]>(
+                    "com.hihonor.device.capabilities.cameraIdCustomInfo", int[].class));
+            if (mapping == null || mapping.length == 0 || mapping.length % 10 != 0
+                    || mapping.length > 10240) return publicIds;
+            for (int i = 9; i < mapping.length; i += 10) {
+                if (mapping[i] < 0 || mapping[i] > 255) continue;
+                String id = Integer.toString(mapping[i]);
+                if (!result.contains(id) && !pending.contains(id)) pending.add(id);
+            }
+            for (int i = 0; i < pending.size() && i < 128; ++i) {
+                String id = pending.get(i);
+                try {
+                    // Never advertise a fabricated ID or substitute another device's metadata.
+                    CameraCharacteristics info = getCameraCharacteristics(id);
+                    result.add(id);
+                    for (String physical : info.getPhysicalCameraIds()) {
+                        if (!result.contains(physical) && !pending.contains(physical)) {
+                            pending.add(physical);
+                        }
+                    }
+                } catch (CameraAccessException | IllegalArgumentException e) {
+                    android.util.Log.w(TAG, "HONOR scene metadata unavailable for " + id, e);
+                }
+            }
+        } catch (CameraAccessException | IllegalArgumentException e) {
+            android.util.Log.w(TAG, "HONOR scene camera mapping unavailable", e);
+            return publicIds;
+        }
+        return result.toArray(new String[0]);
+    }
+
 
     /**
      * Similar to getCameraIdList(). However, getCamerIdListNoLazy() necessarily communicates with

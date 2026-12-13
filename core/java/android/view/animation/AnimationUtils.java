@@ -382,7 +382,7 @@ public class AnimationUtils {
             Resources res, Theme theme, XmlPullParser parser)
             throws XmlPullParserException, IOException, InflateException {
 
-        BaseInterpolator interpolator = null;
+        Interpolator interpolator = null;
 
         // Make sure we are on a start tag.
         int type;
@@ -417,6 +417,30 @@ public class AnimationUtils {
                 interpolator = new AnticipateOvershootInterpolator(res, theme, attrs);
             } else if (name.equals("bounceInterpolator")) {
                 interpolator = new BounceInterpolator();
+            } else if (android.os.SystemProperties.getBoolean("ro.cloyuri.compat.camera", false)
+                    && name.equals("cubicBezierInterpolator")) {
+                final String ns = "http://schemas.android.com/apk/res/android";
+                interpolator = new PathInterpolator(
+                        attrs.getAttributeFloatValue(ns, "fromXDelta", 0f),
+                        attrs.getAttributeFloatValue(ns, "fromYDelta", 0f),
+                        attrs.getAttributeFloatValue(ns, "toXDelta", 1f),
+                        attrs.getAttributeFloatValue(ns, "toYDelta", 1f));
+            } else if (android.os.SystemProperties.getBoolean("ro.cloyuri.compat.camera", false)
+                    && name.equals("springInterpolator")) {
+                final android.app.Application app = android.app.ActivityThread.currentApplication();
+                if (app == null || !"com.hihonor.camera".equals(app.getPackageName())) {
+                    throw new InflateException("HONOR spring resources require the camera framework");
+                }
+                final String ns = "http://schemas.android.com/apk/res/androidhnext";
+                try {
+                    final Class<?> spring = app.getClassLoader().loadClass(
+                            "com.hihonor.animation.dynamicanimation.interpolator.SpringInterpolator");
+                    interpolator = (Interpolator) spring.getConstructor(float.class, float.class)
+                            .newInstance(attrs.getAttributeFloatValue(ns, "stiffness", 800f),
+                                    attrs.getAttributeFloatValue(ns, "damping", 15f));
+                } catch (ReflectiveOperationException e) {
+                    throw new InflateException("Cannot load HONOR spring interpolator", e);
+                }
             } else if (name.equals("pathInterpolator")) {
                 interpolator = new PathInterpolator(res, theme, attrs);
             } else {

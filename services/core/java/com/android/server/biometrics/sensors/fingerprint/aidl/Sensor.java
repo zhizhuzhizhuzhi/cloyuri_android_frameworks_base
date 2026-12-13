@@ -211,6 +211,25 @@ public class Sensor {
     protected static FingerprintSensorPropertiesInternal getFingerprintSensorPropertiesInternal(
             SensorProps prop, List<SensorLocationInternal> workaroundLocations,
             boolean resetLockoutRequiresHardwareAuthToken) {
+        // HNAAP-only stock HAL compatibility; no changes to strength or authentication.
+        if (android.os.SystemProperties.getBoolean("ro.cloyuri.compat.fingerprint_geometry", false)
+                && android.os.SystemProperties.getInt("ro.cloyuri.udfps.x", 0) > 0
+                && android.os.SystemProperties.getInt("ro.cloyuri.udfps.y", 0) > 0
+                && android.os.SystemProperties.getInt("ro.cloyuri.udfps.radius", 0) > 0
+                && prop.commonProps.sensorId == 0
+                && prop.sensorType == android.hardware.biometrics.fingerprint.FingerprintSensorType.REAR
+                && prop.sensorLocations != null && prop.sensorLocations.length == 1
+                && prop.sensorLocations[0].sensorRadius == 0) {
+            prop.sensorType = android.hardware.biometrics.fingerprint.FingerprintSensorType.UNDER_DISPLAY_ULTRASONIC;
+            // Native sensor geometry is declared by the device product.
+            prop.sensorLocations[0].sensorLocationX = android.os.SystemProperties.getInt(
+                    "ro.cloyuri.udfps.x", 0);
+            prop.sensorLocations[0].sensorLocationY = android.os.SystemProperties.getInt(
+                    "ro.cloyuri.udfps.y", 0);
+            prop.sensorLocations[0].sensorRadius = android.os.SystemProperties.getInt(
+                    "ro.cloyuri.udfps.radius", 0);
+            Slog.i(TAG, "Applied HNAAP ultrasonic fingerprint geometry");
+        }
         final List<ComponentInfoInternal> componentInfo = new ArrayList<>();
         if (prop.commonProps.componentInfo != null) {
             for (ComponentInfo info : prop.commonProps.componentInfo) {

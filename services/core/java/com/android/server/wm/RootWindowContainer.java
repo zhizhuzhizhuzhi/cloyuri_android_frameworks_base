@@ -443,11 +443,16 @@ public class RootWindowContainer extends WindowContainer<DisplayContent>
         }
     };
 
+    private final ArraySet<String> mCloyuriIgnoreWindowBrightnessPackages = new ArraySet<>();
+
     RootWindowContainer(WindowManagerService service) {
         super(service);
         mHandler = new MyHandler(service.mH.getLooper());
         mService = service.mAtmService;
         mTaskSupervisor = mService.mTaskSupervisor;
+        java.util.Collections.addAll(mCloyuriIgnoreWindowBrightnessPackages,
+                service.mContext.getResources().getStringArray(
+                        com.android.internal.R.array.config_cloyuriIgnoreWindowBrightnessPackages));
         mTaskSupervisor.mRootWindowContainer = this;
         mDeviceStateController = new DeviceStateController(service.mContext, service.mGlobalLock);
         mDisplayRotationCoordinator = new DisplayRotationCoordinator();
@@ -952,7 +957,9 @@ public class RootWindowContainer extends WindowContainer<DisplayContent>
         }
         if (w.isDrawn() || (w.mActivityRecord != null && w.mActivityRecord.firstWindowDrawn
                 && w.mActivityRecord.isVisibleRequested())) {
-            if (!syswin && w.mAttrs.screenBrightness >= PowerManager.BRIGHTNESS_MIN
+            if (!syswin
+                    && !mCloyuriIgnoreWindowBrightnessPackages.contains(w.getOwningPackage())
+                    && w.mAttrs.screenBrightness >= PowerManager.BRIGHTNESS_MIN
                     && w.mAttrs.screenBrightness <= PowerManager.BRIGHTNESS_MAX
                     && !mDisplayBrightnessOverrides.contains(w.getDisplayId())) {
                 var brightnessOverride = new DisplayBrightnessOverrideRequest();
