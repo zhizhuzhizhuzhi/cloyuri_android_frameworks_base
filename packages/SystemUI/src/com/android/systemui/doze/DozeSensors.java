@@ -104,6 +104,7 @@ public class DozeSensors {
     private final AuthController mAuthController;
     private final SelectedUserInteractor mSelectedUserInteractor;
     private final boolean mScreenOffUdfpsEnabled;
+    private final boolean mHonorTilt;
     private final boolean mPickupShowsUdfps;
     private final boolean mSingleTapShowsUdfps;
 
@@ -178,7 +179,10 @@ public class DozeSensors {
         mSelectedUserInteractor = selectedUserInteractor;
         mScreenOffUdfpsEnabled =
                 config.screenOffUdfpsEnabled(mSelectedUserInteractor.getSelectedUserId());
-        mPickupShowsUdfps = resources.getBoolean(
+        mHonorTilt = android.os.SystemProperties.getBoolean("ro.cloyuri.compat.tilt_pickup", false)
+                && mSensorManager.getDefaultSensor(Sensor.TYPE_PICK_UP_GESTURE) == null
+                && mSensorManager.getDefaultSensor(Sensor.TYPE_TILT_DETECTOR, true) != null;
+        mPickupShowsUdfps = mHonorTilt || resources.getBoolean(
                 com.android.systemui.res.R.bool.config_doze_pickup_shows_udfps);
         mSingleTapShowsUdfps = resources.getBoolean(
                 com.android.systemui.res.R.bool.config_doze_single_tap_shows_udfps);
@@ -200,7 +204,9 @@ public class DozeSensors {
                         false /* touchCoords */,
                         false /* touchscreen */
                 ),
-                new TriggerSensor(
+                mHonorTilt ? new HonorTiltSensor(
+                        mSensorManager.getDefaultSensor(Sensor.TYPE_TILT_DETECTOR, true))
+                        : new TriggerSensor(
                         mSensorManager.getDefaultSensor(Sensor.TYPE_PICK_UP_GESTURE),
                         Settings.Secure.DOZE_PICK_UP_GESTURE,
                         resources.getBoolean(
@@ -468,6 +474,11 @@ public class DozeSensors {
 
     /** Whether the current user can see the fingerprint hint while the screen is off. */
     boolean pickupUdfpsHintEnabled(int userId) {
+        if (mHonorTilt) {
+            return !mConfig.alwaysOnEnabled(userId) && mAuthController.isUdfpsEnrolled(userId)
+                    && mSecureSettings.getIntForUser(
+                            Settings.Secure.SCREEN_OFF_UNLOCK_UDFPS_ENABLED, 1, userId) != 0;
+        }
         return mPickupShowsUdfps && offScreenUdfpsHintEnabled(userId);
     }
 
@@ -564,6 +575,139 @@ public class DozeSensors {
      */
     public Boolean isProximityCurrentlyNear() {
         return mProximitySensor.isNear();
+    }
+
+    boolean honorPickupChecked() {
+        return mHonorTilt && HonorPocketController.instance != null
+                && !HonorPocketController.instance.covered()
+                && !Boolean.TRUE.equals(isProximityCurrentlyNear());
+    }
+
+    // This HAL reports a continuous subscription to tilt events, not a one-shot pickup.
+    private final class HonorTiltSensor extends TriggerSensor
+            implements android.hardware.SensorEventListener {
+        private final Sensor mTilt, mAccel, mProx;
+        private final Runnable mStop = this::stopCheck;
+        private final Runnable mPickup = this::onHonorPickup;
+        private Boolean mNear;
+        private void onHonorPickup() {
+            if (!mRegistered || !enabledBySetting() || !honorPickupChecked()
+                    || (mChecking && Boolean.TRUE.equals(mNear))) return;
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (now - mLastPulse < 1000) return;
+            mLastPulse = now;
+            stopCheck();
+            android.util.Log.d("HonorTilt", "immediate pickup");
+            mWakeLock.acquire("HNAAP:pickup");
+            try {
+                mDozeLog.traceSensor(mPulseReason);
+                mSensorCallback.onSensorPulse(mPulseReason, -1, -1, new float[0]);
+            } finally {
+                mWakeLock.release("HNAAP:pickup");
+            }
+        }
+        private long mLastPulse;
+        private boolean mChecking;
+        private final Sensor mMotion = mSensorManager.getDefaultSensor(
+                Sensor.TYPE_MOTION_DETECT, true);
+        private final android.hardware.TriggerEventListener mMotionListener =
+                new android.hardware.TriggerEventListener() {
+                    @Override public void onTrigger(TriggerEvent event) {
+                        mHandler.post(mWakeLock.wrap(() -> {
+                            if (!mRegistered) return;
+                            startCheck();
+                            mHandler.postDelayed(mRearm, 3000);
+                        }));
+                    }
+                };
+        private final Runnable mRearm = () -> {
+            if (mRegistered && mMotion != null) {
+                mSensorManager.requestTriggerSensor(mMotionListener, mMotion);
+            }
+        };
+        private int mUprightSamples;
+        private long mArmedAt;
+
+        HonorTiltSensor(Sensor tilt) {
+            super(tilt, Settings.Secure.DOZE_PICK_UP_GESTURE, false, tilt != null,
+                    DozeLog.REASON_SENSOR_PICKUP, false, false, false, false, false, false);
+            mTilt = tilt;
+            mAccel = mSensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+            mProx = mSensorManager.getDefaultSensor(Sensor.TYPE_PROXIMITY);
+        }
+
+        @Override public void updateListening() {
+            boolean listen = mConfigured && mRequested && !mDisabled && mAccel != null
+                    && mProx != null && enabledBySetting();
+            if (listen == mRegistered) return;
+            if (listen) {
+                mArmedAt = android.os.SystemClock.elapsedRealtime();
+                mRegistered = mSensorManager.registerListener(this, mTilt,
+                        android.hardware.SensorManager.SENSOR_DELAY_NORMAL, mHandler);
+                if (mRegistered && HonorPocketController.instance != null) {
+                    HonorPocketController.instance.setPickup(mPickup);
+                }
+                mRearm.run();
+            } else {
+                mRegistered = false;
+                if (HonorPocketController.instance != null) {
+                    HonorPocketController.instance.clearPickup(mPickup);
+                }
+                mHandler.removeCallbacks(mRearm);
+                if (mMotion != null) mSensorManager.cancelTriggerSensor(mMotionListener, mMotion);
+                stopCheck();
+                mSensorManager.unregisterListener(this, mTilt);
+            }
+        }
+
+        private void stopCheck() {
+            if (!mChecking) return;
+            mChecking = false;
+            mHandler.removeCallbacks(mStop);
+            mSensorManager.unregisterListener(this, mAccel);
+            mSensorManager.unregisterListener(this, mProx);
+            android.util.Log.d("HonorTilt", "poseSamples=" + mUprightSamples
+                    + " near=" + mNear);
+            mWakeLock.release("HNAAP:tilt");
+        }
+
+        private void startCheck() {
+            if (mChecking || android.os.SystemClock.elapsedRealtime() - mLastPulse < 1000
+                    || android.os.SystemClock.elapsedRealtime() - mArmedAt < 650) return;
+            mWakeLock.acquire("HNAAP:tilt");
+            mChecking = true;
+            mNear = null;
+            mUprightSamples = 0;
+            mHandler.postDelayed(mStop, 1400);
+            mSensorManager.registerListener(this, mProx,
+                    android.hardware.SensorManager.SENSOR_DELAY_NORMAL, mHandler);
+            mSensorManager.registerListener(this, mAccel, 40000, mHandler);
+        }
+
+        @Override public void onSensorChanged(android.hardware.SensorEvent e) {
+            if (!mRegistered) return;
+            if (e.sensor == mTilt) {
+                startCheck();
+                return;
+            }
+            if (!mChecking) return;
+            if (e.sensor == mProx) {
+                if (!Float.isFinite(e.values[0]) || e.values[0] < 0f) return;
+                mNear = e.values[0] < Math.min(5f, mProx.getMaximumRange());
+            } else if (e.sensor == mAccel) {
+                float x = e.values[0], y = e.values[1], z = e.values[2];
+                float norm = x * x + y * y + z * z;
+                mUprightSamples = y > 3.8f && z > -2f && Math.abs(x) < 7f
+                        && norm > 48f && norm < 175f ? mUprightSamples + 1 : 0;
+            }
+            // Tilt is only a fallback when a sensor has confirmed the phone is clear.
+            if (mUprightSamples >= 3 && honorPickupChecked()
+                    && (Boolean.FALSE.equals(mNear) || HonorPocketController.instance.clear())) {
+                onHonorPickup();
+            }
+        }
+
+        @Override public void onAccuracyChanged(Sensor sensor, int accuracy) {}
     }
 
     @VisibleForTesting

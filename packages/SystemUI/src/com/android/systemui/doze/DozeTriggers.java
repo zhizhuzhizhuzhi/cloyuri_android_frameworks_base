@@ -226,6 +226,7 @@ public class DozeTriggers implements DozeMachine.Part {
         mDozeSensors = new DozeSensors(mContext.getResources(), mSensorManager, dozeParameters,
                 config, wakeLock, this::onSensor, this::onProximityFar, dozeLog, proximitySensor,
                 secureSettings, authController, devicePostureController, selectedUserInteractor);
+        HonorPocketController.start(mContext, keyguardStateController);
         mDockManager = dockManager;
         mProxCheck = proxCheck;
         mDozeLog = dozeLog;
@@ -400,7 +401,7 @@ public class DozeTriggers implements DozeMachine.Part {
                     } else if (mDozeSensors.pickupUdfpsHintEnabled(userId)
                             && mMachine.getState() == State.DOZE) {
                         requestPulse(DozeLog.PULSE_REASON_PICKUP_UDFPS_HINT,
-                                false /* performedProxCheck */, null);
+                                mDozeSensors.honorPickupChecked() /* performedProxCheck */, null);
                     }
                 } else if (isUdfpsLongPress) {
                     if (canPulse(mMachine.getState(), true)) {

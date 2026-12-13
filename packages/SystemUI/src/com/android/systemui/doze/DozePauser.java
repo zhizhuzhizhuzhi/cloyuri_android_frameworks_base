@@ -26,12 +26,13 @@ import com.android.systemui.util.AlarmTimeout;
 import javax.inject.Inject;
 
 /**
- * Moves the doze machine from the pausing to the paused state after a timeout.
+ * Schedules the proximity pause and the optional per-session AOD timeout.
  */
 @DozeScope
 public class DozePauser implements DozeMachine.Part {
     public static final String TAG = DozePauser.class.getSimpleName();
     private final AlarmTimeout mPauseTimeout;
+    private final AlarmTimeout mAlwaysOnTimeout;
     private DozeMachine mMachine;
     private final AlwaysOnDisplayPolicy mPolicy;
 
@@ -39,6 +40,8 @@ public class DozePauser implements DozeMachine.Part {
     public DozePauser(@Main Handler handler, AlarmManager alarmManager,
             AlwaysOnDisplayPolicy policy) {
         mPauseTimeout = new AlarmTimeout(alarmManager, this::onTimeout, TAG, handler);
+        mAlwaysOnTimeout = new AlarmTimeout(alarmManager, this::onAlwaysOnTimeout,
+                "DozePauser#alwaysOnTimeout", handler);
         mPolicy = policy;
     }
 
@@ -49,6 +52,15 @@ public class DozePauser implements DozeMachine.Part {
 
     @Override
     public void transitionTo(DozeMachine.State oldState, DozeMachine.State newState) {
+        if (newState == DozeMachine.State.FINISH) {
+            mAlwaysOnTimeout.cancel();
+        } else if (newState.isUndockedAlwaysOn() && !mAlwaysOnTimeout.isScheduled()) {
+            int timeout = mPolicy.getAlwaysOnTimeoutMs();
+            if (timeout > 0) {
+                mAlwaysOnTimeout.schedule(timeout, AlarmTimeout.MODE_IGNORE_IF_SCHEDULED);
+            }
+        }
+
         switch (newState) {
             case DOZE_AOD_PAUSING:
                 mPauseTimeout.schedule(mPolicy.proxScreenOffDelayMs,
@@ -58,6 +70,16 @@ public class DozePauser implements DozeMachine.Part {
                 mPauseTimeout.cancel();
                 break;
         }
+    }
+
+    @Override
+    public void destroy() {
+        mAlwaysOnTimeout.cancel();
+        mPauseTimeout.cancel();
+    }
+
+    private void onAlwaysOnTimeout() {
+        mMachine.expireAlwaysOnDisplay();
     }
 
     private void onTimeout() {

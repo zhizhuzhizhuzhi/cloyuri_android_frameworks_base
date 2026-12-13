@@ -110,6 +110,75 @@ public class DozeScreenBrightness extends BroadcastReceiver implements DozeMachi
 
     @DevicePostureController.DevicePostureInt
     private int mDevicePosture;
+    // A device may supply a physical-lux curve instead of discrete sensor buckets.
+    private final android.util.Spline mAmbientCurve;
+
+    private static android.util.Spline loadAmbientCurve(Context context) {
+        String[] lux = context.getResources().getStringArray(
+                com.android.systemui.res.R.array.config_doze_ambient_lux);
+        String[] levels = context.getResources().getStringArray(
+                com.android.systemui.res.R.array.config_doze_ambient_level);
+        if (lux.length < 2 || lux.length != levels.length) return null;
+
+        float[] x = new float[lux.length];
+        float[] y = new float[lux.length];
+        try {
+            for (int i = 0; i < x.length; i++) {
+                x[i] = Float.parseFloat(lux[i]);
+                y[i] = Float.parseFloat(levels[i]);
+                if (!Float.isFinite(x[i]) || !Float.isFinite(y[i]) || x[i] < 0
+                        || y[i] < 0 || y[i] > 1 || (i > 0 && x[i] <= x[i - 1])) {
+                    return null;
+                }
+            }
+        } catch (NumberFormatException invalidCurve) {
+            return null;
+        }
+        return android.util.Spline.createLinearSpline(x, y);
+    }
+
+    private float mAmbientLevel = Float.NaN;
+    private float mAmbientPending = Float.NaN;
+    private int mAmbientDirection;
+    private final Runnable mAmbientCommit = () -> {
+        mAmbientDirection = 0;
+        if (this.mRegistered && Float.isFinite(mAmbientPending)) {
+            mAmbientLevel = mAmbientPending;
+            applyAmbientBrightness();
+        }
+    };
+
+    // Both outputs are functions of ambient light alone. Never sample the user's slider.
+    private static float ambientTarget(boolean auth, float level) {
+        if (!Float.isFinite(level)) level = 0.107f;
+        return auth ? Math.max(0.059f, Math.min(0.135f, 0.025f + 0.37f * level))
+                : Math.max(0.030f, Math.min(0.086f, 0.016f + 0.24f * level));
+    }
+
+    private void applyAmbientBrightness() {
+        boolean auth = mState == DozeMachine.State.DOZE_PULSING_AUTH_UI;
+        float target = ambientTarget(auth, mAmbientLevel);
+        mDozeService.setDozeScreenBrightness(target);
+        mDozeHost.setAodDimmingScrim(0f);
+        mDozeHost.setAodWallpaperDimmingScrim(0f);
+    }
+
+    private void onAmbientLux(float lux) {
+        if (!Float.isFinite(lux) || lux < 0f) return;
+        float level = mAmbientCurve.interpolate(lux);
+        if (!Float.isFinite(mAmbientLevel)) {
+            mAmbientLevel = level;
+            applyAmbientBrightness();
+            return;
+        }
+        mAmbientPending = level;
+        int direction = Math.abs(level - mAmbientLevel) < 0.004f ? 0 : level > mAmbientLevel ? 1 : -1;
+        if (direction == mAmbientDirection) return;
+        mHandler.removeCallbacks(mAmbientCommit);
+        mAmbientDirection = direction;
+        if (direction != 0) mHandler.postDelayed(mAmbientCommit, direction > 0 ? 1000 : 3000);
+    }
+
     private boolean mRegistered;
     private final float mDefaultDozeBrightness;
     private boolean mPaused = false;
@@ -144,6 +213,7 @@ public class DozeScreenBrightness extends BroadcastReceiver implements DozeMachi
             @Application CoroutineScope scope
     ) {
         mContext = context;
+        mAmbientCurve = loadAmbientCurve(context);
         mDozeService = service;
         mSensorManager = sensorManager;
         mDisplayManager = displayManager;
@@ -184,6 +254,9 @@ public class DozeScreenBrightness extends BroadcastReceiver implements DozeMachi
     @Override
     public void transitionTo(DozeMachine.State oldState, DozeMachine.State newState) {
         mState = newState;
+        if (mAmbientCurve != null && newState == DozeMachine.State.DOZE_PULSING_AUTH_UI) {
+            applyAmbientBrightness();
+        }
         switch (newState) {
             case INITIALIZED:
                 startListeningForWallpaperSupportsAmbientMode();
@@ -194,6 +267,7 @@ public class DozeScreenBrightness extends BroadcastReceiver implements DozeMachi
             case DOZE_AOD_DOCKED:
             case DOZE_AOD_MINMODE:
                 setLightSensorEnabled(true);
+                if (mAmbientCurve != null) applyAmbientBrightness();
                 break;
             case DOZE:
             case DOZE_SUSPEND_TRIGGERS:
@@ -225,6 +299,11 @@ public class DozeScreenBrightness extends BroadcastReceiver implements DozeMachi
 
     @Override
     public void onSensorChanged(SensorEvent event) {
+        if (mAmbientCurve != null) {
+            if (mRegistered && event.sensor.getType() == Sensor.TYPE_LIGHT
+                    && event.values.length > 0) onAmbientLux(event.values[0]);
+            return;
+        }
         TraceUtils.trace(() -> "DozeScreenBrightness.onSensorChanged" + event.values[0], () -> {
             if (mRegistered) {
                 mLastSensorValue = (int) event.values[0];
@@ -235,6 +314,7 @@ public class DozeScreenBrightness extends BroadcastReceiver implements DozeMachi
     }
 
     public void updateBrightnessAndReady(boolean force) {
+        if (mAmbientCurve != null) return;
         if (force || mRegistered || mDebugBrightnessBucket != -1) {
             int sensorValue = mDebugBrightnessBucket == -1
                     ? mLastSensorValue : mDebugBrightnessBucket;
@@ -323,6 +403,10 @@ public class DozeScreenBrightness extends BroadcastReceiver implements DozeMachi
     }
 
     private void resetBrightnessToDefault() {
+        if (mAmbientCurve != null) {
+            applyAmbientBrightness();
+            return;
+        }
         mDozeService.setDozeScreenBrightness(clampToDimBrightnessForScreenOff(
                 clampToUserSettingOrAutoBrightness(mDefaultDozeBrightness)));
         mDozeHost.setAodDimmingScrim(0f);
@@ -378,6 +462,21 @@ public class DozeScreenBrightness extends BroadcastReceiver implements DozeMachi
     }
 
     private void setLightSensorEnabled(boolean enabled) {
+        if (mAmbientCurve != null) {
+            if (enabled && !mRegistered) {
+                Sensor light = mSensorManager.getDefaultSensor(Sensor.TYPE_LIGHT, false);
+                if (light != null) {
+                    mRegistered = mSensorManager.registerListener(this, light, 350000, mHandler);
+                }
+            } else if (!enabled) {
+                if (mRegistered) mSensorManager.unregisterListener(this);
+                mRegistered = false;
+                mHandler.removeCallbacks(mAmbientCommit);
+                mAmbientLevel = mAmbientPending = Float.NaN;
+                mAmbientDirection = 0;
+            }
+            return;
+        }
         if (enabled && !mRegistered && isLightSensorPresent()) {
             // Wait until we get an event from the sensor until indicating ready.
             mRegistered = mSensorManager.registerListener(this, getLightSensor(),

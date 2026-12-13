@@ -135,6 +135,21 @@ public class AlwaysOnDisplayPolicy {
      */
     public long wallpaperFadeOutDuration;
 
+    /** Time to show undocked AOD per Doze session. Zero leaves it on. */
+    public int getAlwaysOnTimeoutMs() {
+        int timeout = Settings.Secure.getIntForUser(mContext.getContentResolver(),
+                "cloyuri_aod_timeout_ms", -1, android.os.UserHandle.USER_CURRENT);
+        switch (timeout) {
+            case 0:
+            case 10000:
+            case 30000:
+            case 60000:
+                return timeout;
+            default:
+                return mContext.getResources().getInteger(R.integer.doze_always_on_timeout);
+        }
+    }
+
     private final KeyValueListParser mParser;
     private final Context mContext;
     private SettingsObserver mSettingsObserver;

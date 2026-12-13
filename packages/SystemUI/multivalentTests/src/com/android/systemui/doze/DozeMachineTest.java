@@ -145,6 +145,31 @@ public class DozeMachineTest extends SysuiTestCase {
     }
 
     @Test
+    public void testAlwaysOnTimeout_turnsOffAodAndPreventsResume() {
+        when(mAmbientDisplayConfigMock.alwaysOnEnabled(anyInt())).thenReturn(true);
+        mMachine.requestState(INITIALIZED);
+
+        mMachine.expireAlwaysOnDisplay();
+
+        assertEquals(DOZE, mMachine.getState());
+        mMachine.requestState(DOZE_AOD);
+        assertEquals(DOZE, mMachine.getState());
+    }
+
+    @Test
+    public void testAlwaysOnTimeout_allowsNotificationPulseToFinish() {
+        when(mAmbientDisplayConfigMock.alwaysOnEnabled(anyInt())).thenReturn(true);
+        mMachine.requestState(INITIALIZED);
+        mMachine.requestPulse(DozeLog.PULSE_REASON_NOTIFICATION);
+        mMachine.requestState(DOZE_PULSING);
+
+        mMachine.expireAlwaysOnDisplay();
+        assertEquals(DOZE_PULSING, mMachine.getState());
+        mMachine.requestState(DOZE_PULSE_DONE);
+        assertEquals(DOZE, mMachine.getState());
+    }
+
+    @Test
     public void testInitialize_afterDocked_goesToDockedAod() {
         when(mDockManager.isDocked()).thenReturn(true);
 

@@ -132,6 +132,11 @@ public class DozeMachine {
             }
         }
 
+        boolean isUndockedAlwaysOn() {
+            return this == DOZE_AOD || this == DOZE_AOD_MINMODE
+                    || this == DOZE_AOD_PAUSING || this == DOZE_AOD_PAUSED;
+        }
+
         boolean isAlwaysOn() {
             return this == DOZE_AOD || this == DOZE_AOD_DOCKED || this == DOZE_AOD_MINMODE;
         }
@@ -176,6 +181,7 @@ public class DozeMachine {
     private final UserTracker mUserTracker;
     private final ArrayList<State> mQueuedRequests = new ArrayList<>();
     private State mState = State.UNINITIALIZED;
+    private boolean mAlwaysOnDisplayExpired;
     private int mPulseReason;
     private boolean mWakeLockHeldForCurrentState = false;
 
@@ -223,6 +229,16 @@ public class DozeMachine {
     public void requestState(State requestedState) {
         Preconditions.checkArgument(requestedState != State.DOZE_REQUEST_PULSE);
         requestState(requestedState, DozeLog.PULSE_REASON_NONE);
+    }
+
+    /** Ends persistent AOD for this Doze session while allowing active pulses to finish. */
+    @MainThread
+    void expireAlwaysOnDisplay() {
+        Assert.isMainThread();
+        mAlwaysOnDisplayExpired = true;
+        if (mState.isUndockedAlwaysOn()) {
+            requestState(State.DOZE);
+        }
     }
 
     @MainThread
@@ -407,6 +423,10 @@ public class DozeMachine {
             return State.FINISH;
         }
 
+        if (mAlwaysOnDisplayExpired && requestedState.isUndockedAlwaysOn()) {
+            return State.DOZE;
+        }
+
         if (mDozeHost.isAlwaysOnSuppressed() && requestedState.isAlwaysOn()) {
             Log.i(TAG, "Doze is suppressed by an app. Suppressing state: " + requestedState);
             mDozeLog.traceAlwaysOnSuppressed(requestedState, "app");
@@ -476,6 +496,7 @@ public class DozeMachine {
         pw.print(" state="); pw.println(mState);
         pw.print(" wakeLockHeldForCurrentState="); pw.println(mWakeLockHeldForCurrentState);
         pw.print(" wakeLock="); pw.println(mWakeLock);
+        pw.print(" alwaysOnDisplayExpired="); pw.println(mAlwaysOnDisplayExpired);
         pw.println("Parts:");
         for (Part p : mParts) {
             p.dump(pw);
