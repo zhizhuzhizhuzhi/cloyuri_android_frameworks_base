@@ -1276,6 +1276,12 @@ public class DisplayDeviceConfig {
      * @return true if there is sdrHdrRatioMap, false otherwise.
      */
     public boolean hasSdrToHdrRatioSpline() {
+        // HD217 uses hdrBrightnessConfig without legacy highBrightnessMode.
+        // Publish the live display/SDR nits ratio for HDR windows as well as video.
+        if ("HONOR WIN HD217 stock brightness".equals(mName)
+                && mHdrBrightnessData != null && mHdrBrightnessData.sdrToHdrRatioSpline != null) {
+            return true;
+        }
         return mHbmData != null && mHbmData.sdrToHdrRatioSpline != null;
     }
 
@@ -1611,6 +1617,11 @@ public class DisplayDeviceConfig {
             return null;
         }
         return mDisplayBrightnessMapping.getLuxArray(mode, preset);
+    }
+
+    DisplayBrightnessMappingConfig.DarkThemeCorrection getDarkThemeBrightnessCorrection() {
+        return mDisplayBrightnessMapping == null ? null
+                : mDisplayBrightnessMapping.getDarkThemeCorrection();
     }
 
     /**

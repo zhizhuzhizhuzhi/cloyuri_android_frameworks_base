@@ -1152,6 +1152,13 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
                     screenBrightnessThresholdsIdle, mContext, mBrightnessRangeController,
                     mBrightnessClamperController, mDisplayDeviceConfig.getAmbientHorizonShort(),
                     mDisplayDeviceConfig.getAmbientHorizonLong(), userLux, userNits, mFlags);
+            if (mDisplayId == Display.DEFAULT_DISPLAY) {
+                if (android.os.SystemProperties.getBoolean("ro.cloyuri.compat.hd217_panel", false)) {
+                    mAutomaticBrightnessController.mHonorTracker = mBrightnessTracker;
+                }
+                mAutomaticBrightnessController.setDarkThemeCorrection(
+                        mDisplayDeviceConfig.getDarkThemeBrightnessCorrection());
+            }
             mDisplayBrightnessController.setUpAutoBrightness(
                     mAutomaticBrightnessController, mSensorManager, mDisplayDeviceConfig, mHandler,
                     defaultModeBrightnessMapper, mIsEnabled, mLeadDisplayId);
@@ -1369,6 +1376,11 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
         final DisplayState displayState = mDisplayStateController.updateDisplayState(
                 mPowerRequest, mIsEnabled, mIsInTransition);
         int state = displayState.state();
+        if (mAutomaticBrightnessController != null && mDisplayId == Display.DEFAULT_DISPLAY
+                && android.os.SystemProperties.getBoolean("ro.cloyuri.compat.hd217_panel", false)) {
+            mAutomaticBrightnessController.honorDisplayNear(
+                    mDisplayPowerProximityStateController.isScreenOffBecauseOfProximity());
+        }
 
         // Initialize things the first time the power state is changed.
         if (mustInitialize) {
@@ -2187,6 +2199,14 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
                 mBrightnessRangeController.getCurrentBrightnessMax());
     }
 
+    private final Runnable mHonorCheckRamp = new Runnable() {
+        @Override public void run() {
+            if (mAutomaticBrightnessController == null || mPowerState == null || mStopped) return;
+            mAutomaticBrightnessController.honorProgress(mPowerState.getSdrScreenBrightness());
+            if (mScreenBrightnessRampAnimator.isAnimating()) mHandler.postDelayed(this, 32);
+        }
+    };
+    private float mHonorLastTarget = Float.NaN;
     private void animateScreenBrightness(float target, float sdrTarget, float rate) {
         animateScreenBrightness(target, sdrTarget, rate, /* ignoreAnimationLimits = */false);
     }
@@ -2199,6 +2219,18 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
         }
         float luxDelta = mAutomaticBrightnessController == null ? INVALID_LUX
                 : mAutomaticBrightnessController.getLuxDelta();
+        if (mAutomaticBrightnessController != null && mDisplayId == Display.DEFAULT_DISPLAY
+                && android.os.SystemProperties.getBoolean("ro.cloyuri.compat.hd217_panel", false) && mHonorLastTarget != sdrTarget) {
+            mHonorLastTarget = sdrTarget;
+            float from = mPowerState.getSdrScreenBrightness();
+            float seconds = mAutomaticBrightnessController.honorRamp(from, sdrTarget);
+            if (seconds > 0 && from < sdrTarget && target == sdrTarget && rate > 0) {
+                rate = Math.min(rate, (com.android.internal.display.BrightnessUtils.convertLinearToGamma(sdrTarget)
+                        - com.android.internal.display.BrightnessUtils.convertLinearToGamma(from)) / seconds);
+            }
+            mHandler.removeCallbacks(mHonorCheckRamp);
+            if (from > sdrTarget && sdrTarget > 0) mHandler.postDelayed(mHonorCheckRamp, 32);
+        }
         if (mScreenBrightnessRampAnimator.animateTo(target, sdrTarget, rate,
                 ignoreAnimationLimits, luxDelta)) {
             Trace.traceCounter(Trace.TRACE_TAG_POWER, "TargetScreenBrightness", (int) target);

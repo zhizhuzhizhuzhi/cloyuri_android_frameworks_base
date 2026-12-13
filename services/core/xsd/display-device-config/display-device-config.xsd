@@ -723,6 +723,8 @@
                 <xs:annotation name="nonnull"/>
                 <xs:annotation name="final"/>
             </xs:element>
+            <!-- Absolute ambient lux delta for devices with a calibrated lux curve. -->
+            <xs:element type="nonNegativeDecimal" name="luxDelta" minOccurs="0"/>
         </xs:sequence>
     </xs:complexType>
 
@@ -1058,6 +1060,7 @@
             <xs:enumeration value="doze"/>
             <xs:enumeration value="bedtime_wear"/>
             <xs:enumeration value="charging"/>
+            <xs:enumeration value="dark_theme"/>
         </xs:restriction>
     </xs:simpleType>
 

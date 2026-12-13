@@ -810,11 +810,15 @@ public abstract class BrightnessMappingStrategy {
         private void computeSpline() {
             Pair<float[], float[]> curve = getAdjustedCurve(mLux, mBrightness, mUserLux,
                     mUserBrightness, mAutoBrightnessAdjustment, mMaxGamma);
-            mSpline = Spline.createSpline(curve.first, curve.second);
+            mSpline = android.os.SystemProperties.getBoolean("ro.cloyuri.compat.linear_brightness", false)
+                    ? Spline.createLinearSpline(curve.first, curve.second)
+                    : Spline.createSpline(curve.first, curve.second);
         }
 
         private float getUnadjustedBrightness(float lux) {
-            Spline spline = Spline.createSpline(mLux, mBrightness);
+            Spline spline = android.os.SystemProperties.getBoolean("ro.cloyuri.compat.linear_brightness", false)
+                    ? Spline.createLinearSpline(mLux, mBrightness)
+                    : Spline.createSpline(mLux, mBrightness);
             return spline.interpolate(lux);
         }
     }

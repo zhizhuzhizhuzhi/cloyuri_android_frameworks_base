@@ -178,6 +178,34 @@ public class DisplayBrightnessMappingConfig {
     }
 
     /**
+     * An optional dark theme curve ending at the point where it rejoins the normal curve.
+     * Apply the difference so the normal mapper keeps its user adjustment and learning.
+     */
+    public record DarkThemeCorrection(Spline normal, Spline darkTheme, float lastLux) {
+        public float adjust(float lux, float brightness) {
+            if (lux >= lastLux) {
+                return brightness;
+            }
+            return brightness + (darkTheme.interpolate(lux) - normal.interpolate(lux));
+        }
+    }
+
+    public DarkThemeCorrection getDarkThemeCorrection() {
+        String key = AutoBrightnessModeName.dark_theme.getRawName() + "_"
+                + AutoBrightnessSettingName.normal.getRawName();
+        float[] sceneLux = mBrightnessLevelsLuxMap.get(key);
+        float[] normalLux = mBrightnessLevelsLuxMap.get(DEFAULT_BRIGHTNESS_MAPPING_KEY);
+        if (sceneLux == null || sceneLux.length < 2 || normalLux.length < 2) {
+            return null;
+        }
+        return new DarkThemeCorrection(
+                Spline.createLinearSpline(normalLux,
+                        mBrightnessLevelsMap.get(DEFAULT_BRIGHTNESS_MAPPING_KEY)),
+                Spline.createLinearSpline(sceneLux, mBrightnessLevelsMap.get(key)),
+                sceneLux[sceneLux.length - 1]);
+    }
+
+    /**
      * @return Auto brightness brightening nits levels
      */
     public float[] getNitsArray() {

@@ -20,6 +20,7 @@ import android.annotation.ArrayRes;
 import android.annotation.Nullable;
 import android.content.res.Resources;
 import android.util.Pair;
+import android.util.Spline;
 import android.util.Slog;
 
 import com.android.internal.annotations.VisibleForTesting;
@@ -95,6 +96,9 @@ public class HysteresisLevels {
      */
     private final float mMinBrightening;
 
+    @Nullable private final Spline mBrighteningLuxDelta;
+    @Nullable private final Spline mDarkeningLuxDelta;
+
     /**
      * Creates a {@code HysteresisLevels} object with the given equal-length
      * float arrays.
@@ -114,6 +118,18 @@ public class HysteresisLevels {
             float[] darkeningThresholdsPercentages,
             float[] brighteningThresholdLevels, float[] darkeningThresholdLevels,
             float minDarkeningThreshold, float minBrighteningThreshold) {
+        this(brighteningThresholdsPercentages, darkeningThresholdsPercentages,
+                brighteningThresholdLevels, darkeningThresholdLevels, minDarkeningThreshold,
+                minBrighteningThreshold, null, null);
+    }
+
+    private HysteresisLevels(float[] brighteningThresholdsPercentages,
+            float[] darkeningThresholdsPercentages, float[] brighteningThresholdLevels,
+            float[] darkeningThresholdLevels, float minDarkeningThreshold,
+            float minBrighteningThreshold, @Nullable Spline brighteningLuxDelta,
+            @Nullable Spline darkeningLuxDelta) {
+        mBrighteningLuxDelta = brighteningLuxDelta;
+        mDarkeningLuxDelta = darkeningLuxDelta;
         if (brighteningThresholdsPercentages.length != brighteningThresholdLevels.length
                 || darkeningThresholdsPercentages.length != darkeningThresholdLevels.length) {
             throw new IllegalArgumentException("Mismatch between hysteresis array lengths.");
@@ -132,6 +148,9 @@ public class HysteresisLevels {
      * Return the brightening hysteresis threshold for the given value level.
      */
     public float getBrighteningThreshold(float value) {
+        if (mBrighteningLuxDelta != null) {
+            return value + Math.max(mMinBrightening, mBrighteningLuxDelta.interpolate(value));
+        }
         final float brightConstant = getReferenceLevel(value,
                 mBrighteningThresholdLevels, mBrighteningThresholdsPercentages);
 
@@ -149,6 +168,10 @@ public class HysteresisLevels {
      * Return the darkening hysteresis threshold for the given value level.
      */
     public float getDarkeningThreshold(float value) {
+        if (mDarkeningLuxDelta != null) {
+            return Math.max(0f, value - Math.max(mMinDarkening,
+                    mDarkeningLuxDelta.interpolate(value)));
+        }
         final float darkConstant = getReferenceLevel(value,
                 mDarkeningThresholdLevels, mDarkeningThresholdsPercentages);
         float darkThreshold = value * (1.0f - darkConstant);
@@ -343,8 +366,37 @@ public class HysteresisLevels {
                 brighteningPair.first,
                 darkeningPair.first,
                 darkeningMinThreshold,
-                brighteningMinThreshold
+                brighteningMinThreshold,
+                potentialOldBrightnessScale ? null : createLuxDeltaSpline(brighteningThresholds),
+                potentialOldBrightnessScale ? null : createLuxDeltaSpline(darkeningThresholds)
         );
+    }
+
+    @Nullable
+    private static Spline createLuxDeltaSpline(@Nullable BrightnessThresholds thresholds) {
+        if (thresholds == null || thresholds.getBrightnessThresholdPoints() == null) {
+            return null;
+        }
+        List<ThresholdPoint> points =
+                thresholds.getBrightnessThresholdPoints().getBrightnessThresholdPoint();
+        if (points.size() < 2) {
+            return null;
+        }
+        float[] lux = new float[points.size()];
+        float[] delta = new float[points.size()];
+        for (int i = 0; i < points.size(); i++) {
+            ThresholdPoint point = points.get(i);
+            if (point.getLuxDelta() == null) {
+                return null;
+            }
+            lux[i] = point.getThreshold().floatValue();
+            delta[i] = point.getLuxDelta().floatValue();
+            if (i > 0 && lux[i] <= lux[i - 1]) {
+                Slog.w(TAG, "Lux delta thresholds must be strictly increasing");
+                return null;
+            }
+        }
+        return Spline.createLinearSpline(lux, delta);
     }
 
     // Returns two float arrays, one of the brightness levels and one of the corresponding threshold

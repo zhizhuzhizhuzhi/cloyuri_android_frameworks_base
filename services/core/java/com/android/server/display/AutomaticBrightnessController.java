@@ -28,9 +28,13 @@ import android.app.ActivityTaskManager;
 import android.app.ActivityTaskManager.RootTaskInfo;
 import android.app.IActivityTaskManager;
 import android.app.TaskStackListener;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
@@ -44,6 +48,7 @@ import android.os.PowerManager;
 import android.os.RemoteException;
 import android.os.SystemClock;
 import android.os.Trace;
+import android.provider.Settings;
 import android.util.EventLog;
 import android.util.IndentingPrintWriter;
 import android.util.MathUtils;
@@ -58,6 +63,7 @@ import com.android.internal.os.BackgroundThread;
 import com.android.server.EventLogTags;
 import com.android.server.display.brightness.BrightnessEvent;
 import com.android.server.display.brightness.clamper.BrightnessClamperController;
+import com.android.server.display.config.DisplayBrightnessMappingConfig.DarkThemeCorrection;
 import com.android.server.display.config.HysteresisLevels;
 import com.android.server.display.feature.DisplayManagerFlags;
 
@@ -283,6 +289,16 @@ public class AutomaticBrightnessController {
     private IActivityTaskManager mActivityTaskManager;
     private PackageManager mPackageManager;
     private Context mContext;
+    @Nullable private DarkThemeCorrection mDarkThemeCorrection;
+    private boolean mDarkThemeActive;
+    private final BroadcastReceiver mDarkThemeReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (mLightSensorEnabled && refreshDarkTheme()) {
+                updateAutoBrightness(true /* sendUpdate */, true /* isManuallySet */);
+            }
+        }
+    };
     private int mState = AUTO_BRIGHTNESS_DISABLED;
 
     private Clock mClock;
@@ -491,6 +507,19 @@ public class AutomaticBrightnessController {
         }
     }
 
+    void setDarkThemeCorrection(@Nullable DarkThemeCorrection correction) {
+        mDarkThemeCorrection = correction;
+    }
+
+    private boolean refreshDarkTheme() {
+        int uiMode = mContext.getResources().getConfiguration().uiMode;
+        boolean active = (uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+        boolean changed = active != mDarkThemeActive;
+        mDarkThemeActive = active;
+        return changed;
+    }
+
     public void stop() {
         setLightSensorEnabled(false);
     }
@@ -569,6 +598,8 @@ public class AutomaticBrightnessController {
             // and we can't use this data to add a new control point to the short-term model.
             return false;
         }
+        if (Float.isFinite(brightness) && brightness >= 0 && brightness <= 1
+                && Float.isFinite(honorTarget(brightness))) return true;
         return setScreenBrightnessByUser(mAmbientLux, brightness);
     }
 
@@ -647,9 +678,17 @@ public class AutomaticBrightnessController {
         ipw.println("mLightSensor=" + mLightSensor);
         ipw.println("mLightSensorEnabled=" + mLightSensorEnabled);
         ipw.println("mLightSensorEnableTime=" + TimeUtils.formatUptime(mLightSensorEnableTime));
+        if (mHonorLux != null) {
+            ipw.println("mHonorFusedLux=" + mHonorFusedLux);
+            ipw.println("mHonorTarget=" + mHonorTarget);
+            ipw.println("mHonorPolicy=" + mHonorLux);
+        }
         ipw.println("mCurrentLightSensorRate=" + mCurrentLightSensorRate);
         ipw.println("mAmbientLux=" + mAmbientLux);
         ipw.println("mAmbientLuxValid=" + mAmbientLuxValid);
+        if (mDarkThemeCorrection != null) {
+            ipw.println("mDarkThemeActive=" + mDarkThemeActive);
+        }
         ipw.println("mPreThresholdLux=" + mPreThresholdLux);
         ipw.println("mPreThresholdBrightness=" + mPreThresholdBrightness);
         ipw.println("mAmbientBrighteningThreshold=" + mAmbientBrighteningThreshold);
@@ -716,6 +755,191 @@ public class AutomaticBrightnessController {
         }
     }
 
+    // Only HNAAP's built-in panel has the matching stock fusion and LABC calibration.
+    private AutoCloseable mHonorLux;
+    private int mHonorGeneration;
+    private float mHonorFusedLux = -1;
+    BrightnessTracker mHonorTracker;
+    private boolean mHonorSampling;
+    private volatile boolean mHonorCovered;
+    private boolean mHonorDisplayNear;
+    void honorDisplayNear(boolean near) {
+        if (mHonorDisplayNear != near) {
+            mHonorDisplayNear = near;
+            honorInput("displayNear",near ? 1f : 0f);
+        }
+    }
+    private com.android.server.wm.WindowManagerService mHonorWindow;
+    private final java.util.function.Consumer<Float> mHonorHistogram = this::honorHistogram;
+    private final android.view.WindowManagerPolicyConstants.PointerEventListener mHonorPointer =
+            this::honorPointer;
+
+    private void honorHistogram(float value) {
+        mHandler.post(() -> {
+            if (mHonorSampling) honorInput("histogram", value);
+        });
+    }
+    private void honorPointer(android.view.MotionEvent event) {
+        int action = event.getActionMasked();
+        boolean covered = false;
+        int rotation = mContext.getResources().getConfiguration().windowConfiguration.getRotation();
+        int width = mContext.getResources().getDisplayMetrics().widthPixels;
+        if ((rotation == 1 || rotation == 3) && width > 0 && action != android.view.MotionEvent.ACTION_UP
+                && action != android.view.MotionEvent.ACTION_CANCEL) {
+            for (int i = 0; i < event.getPointerCount(); i++) {
+                if (action == android.view.MotionEvent.ACTION_POINTER_UP && i == event.getActionIndex()) continue;
+                float x = event.getX(i) / width;
+                if ((rotation == 1 ? x : 1f - x) <= 0.4f) covered = true;
+            }
+        }
+        if (covered == mHonorCovered) return;
+        mHonorCovered = covered;
+        final boolean state = covered;
+        mHandler.post(() -> honorInput("covered", state ? 1f : 0f));
+    }
+    private void honorInput(String name, float value) {
+        if (mHonorLux == null) return;
+        try {
+            mHonorBridge.getMethod(name, float.class).invoke(mHonorLux, value);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            Slog.w(TAG, "Honor input " + name, e);
+        }
+    }
+    float honorRamp(float from, float to) {
+        if (!Float.isFinite(mHonorTarget) || mHonorLux == null || !(from >= 0 && from <= 1)
+                || !(to > 0 && to <= 1)) return 0;
+        try {
+            return (Float) mHonorBridge.getMethod("ramp",float.class,float.class)
+                    .invoke(mHonorLux,from,to);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            Slog.w(TAG,"Honor ramp",e);
+            return 0;
+        }
+    }
+    void honorProgress(float value) { honorInput("progress", value); }
+    private void honorSampling(boolean on) {
+        if (mHonorTracker != null && mHonorSampling != on) {
+            mHonorSampling = on;
+            mHonorTracker.honorHistogram(mHonorHistogram,on);
+        }
+    }
+    private Class<?> mHonorBridge;
+    private java.lang.reflect.Method mHonorEvaluate;
+    private float mHonorTarget = Float.NaN;
+
+    private float honorTarget(float adjustment) {
+        if (mHonorLux == null || !mAmbientLuxValid || !isInteractivePolicy(mDisplayPolicy)
+                || mCurrentBrightnessMapper.getMode() != AUTO_BRIGHTNESS_MODE_DEFAULT
+                || !Float.isFinite(mAmbientLux) || mAmbientLux < 0) return Float.NaN;
+        try {
+            if (mHonorEvaluate == null) {
+                mHonorEvaluate = mHonorBridge.getMethod("brightness",
+                        float.class, float.class, int.class);
+            }
+            float value = (Float) mHonorEvaluate.invoke(mHonorLux, mAmbientLux, adjustment,
+                    android.app.ActivityManager.getCurrentUser());
+            return value > 0 && value <= 1 ? value : Float.NaN;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            Slog.e(TAG, "Cannot evaluate stock HNAAP brightness", e);
+            return Float.NaN;
+        }
+    }
+    private final Runnable mHonorTimeout = this::onHonorTimeout;
+
+    private final Runnable mStartHonorAfterBoot = this::startHonorAfterBoot;
+
+    private void startHonorAfterBoot() {
+        if (mLightSensorEnabled && mHonorLux == null && startHonorLux()) {
+            mSensorManager.unregisterListener(mLightSensorListener);
+            mHandler.removeMessages(MSG_UPDATE_AMBIENT_LUX);
+            mAmbientLightRingBuffer.clear();
+        }
+    }
+
+    private void onHonorTimeout() {
+        if (mLightSensorEnabled && mHonorLux != null) {
+            Slog.w(TAG, "Honor fused light sensor timed out, restoring direct sensor");
+            stopHonorLux();
+            mSensorManager.registerListener(mLightSensorListener, mLightSensor,
+                    mCurrentLightSensorRate * 1000, mHandler);
+        }
+    }
+
+    private boolean startHonorLux() {
+        if (!android.os.SystemProperties.getBoolean("ro.cloyuri.compat.hd217_panel", false) || mLightSensor == null
+                || !"TCS3720ALSPRX Ambient Light Sensor Non-wakeup".equals(mLightSensor.getName())) {
+            return false;
+        }
+        if (!android.os.SystemProperties.getBoolean("sys.boot_completed", false)) {
+            mHandler.postDelayed(mStartHonorAfterBoot, 2000);
+            return false;
+        }
+        final int generation = ++mHonorGeneration;
+        try {
+            if (mHonorBridge == null) {
+                ClassLoader loader = new dalvik.system.PathClassLoader(
+                        "/system/framework/honor-lux.jar", ClassLoader.getSystemClassLoader());
+                mHonorBridge = loader.loadClass("org.cloyuri.honor.HonorLux");
+            }
+            java.util.function.BiConsumer<Float, Float> receiver = (fused, accepted) -> {
+                if (generation != mHonorGeneration || !mLightSensorEnabled) return;
+                if (Float.isNaN(fused)) {
+                    if (mAmbientLuxValid) updateAutoBrightness(true, false);
+                    return;
+                }
+                mHandler.removeCallbacks(mHonorTimeout);
+                mHandler.postDelayed(mHonorTimeout, 5000);
+                mHonorFusedLux = fused;
+                applyLightSensorMeasurement(mClock.getSensorEventScaleTime(), fused);
+                if (accepted == null) return;
+                if (mAmbientLuxValid) mPreThresholdLux = mAmbientLux;
+                mFastAmbientLux = mSlowAmbientLux = accepted;
+                setAmbientLux(accepted);
+                mAmbientLuxValid = true;
+                updateAutoBrightness(true, false);
+            };
+            mHonorLux = (AutoCloseable) mHonorBridge.getConstructor(Context.class,
+                    android.os.Handler.class, java.util.function.BiConsumer.class)
+                    .newInstance(mContext, mHandler, receiver);
+            if (mHonorDisplayNear) honorInput("displayNear",1f);
+            try {
+                if (android.view.WindowManagerGlobal.getWindowManagerService()
+                        instanceof com.android.server.wm.WindowManagerService wm) {
+                    wm.registerPointerEventListener(mHonorPointer, 0);
+                    mHonorWindow = wm;
+                }
+            } catch (RuntimeException e) { Slog.w(TAG,"Honor touch cover unavailable",e); }
+            mHandler.postDelayed(mHonorTimeout, 5000);
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            Slog.e(TAG, "Cannot start Honor light sensor", e);
+            stopHonorLux();
+            return false;
+        }
+    }
+
+    private void stopHonorLux() {
+        ++mHonorGeneration;
+        honorSampling(false);
+        if (mHonorWindow != null) {
+            try { mHonorWindow.unregisterPointerEventListener(mHonorPointer,0); }
+            catch (RuntimeException e) { Slog.w(TAG,"Honor touch detach",e); }
+            mHonorWindow = null;
+        }
+        mHonorCovered = false;
+        mHandler.removeCallbacks(mStartHonorAfterBoot);
+        mHandler.removeCallbacks(mHonorTimeout);
+        if (mHonorLux == null) return;
+        try {
+            mHonorLux.close();
+        } catch (Exception | LinkageError e) {
+            Slog.w(TAG, "Cannot detach Honor light sensor", e);
+        }
+        mHonorLux = null;
+        mHonorFusedLux = -1;
+        mHonorTarget = Float.NaN;
+    }
+
     private boolean setLightSensorEnabled(boolean enable) {
         if (enable) {
             if (!mLightSensorEnabled) {
@@ -723,12 +947,19 @@ public class AutomaticBrightnessController {
                 mLightSensorEnableTime = mClock.uptimeMillis();
                 mCurrentLightSensorRate = mInitialLightSensorRate;
                 registerForegroundAppUpdater();
+                if (mDarkThemeCorrection != null) {
+                    mContext.registerReceiver(mDarkThemeReceiver,
+                            new IntentFilter(Intent.ACTION_CONFIGURATION_CHANGED), null, mHandler);
+                    refreshDarkTheme();
+                }
+                if (startHonorLux()) return true;
                 mSensorManager.registerListener(mLightSensorListener, mLightSensor,
                         mCurrentLightSensorRate * 1000, mHandler);
                 return true;
             }
         } else if (mLightSensorEnabled) {
             mLightSensorEnabled = false;
+            stopHonorLux();
             mAmbientLuxValid = !mResetAmbientLuxAfterWarmUpConfig;
             if (!mAmbientLuxValid) {
                 mPreThresholdLux = INVALID_LUX;
@@ -741,6 +972,9 @@ public class AutomaticBrightnessController {
             mCurrentLightSensorRate = -1;
             mHandler.removeMessages(MSG_UPDATE_AMBIENT_LUX);
             unregisterForegroundAppUpdater();
+            if (mDarkThemeCorrection != null) {
+                mContext.unregisterReceiver(mDarkThemeReceiver);
+            }
             mSensorManager.unregisterListener(mLightSensorListener);
         }
         return false;
@@ -998,8 +1232,27 @@ public class AutomaticBrightnessController {
             return;
         }
 
-        float value = mCurrentBrightnessMapper.getBrightness(mAmbientLux, mForegroundAppPackageName,
-                mForegroundAppCategory);
+        mHonorTarget = honorTarget(Float.NaN);
+        boolean needHistogram = false;
+        if (Float.isFinite(mHonorTarget) && mAmbientLux > 10000) {
+            try {
+                needHistogram = (Boolean)mHonorBridge.getMethod("needsHistogram").invoke(mHonorLux);
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+                Slog.w(TAG, "Honor histogram idle", e);
+            }
+        }
+        honorSampling(needHistogram);
+        float value = mHonorTarget;
+        if (!Float.isFinite(value)) {
+            value = mCurrentBrightnessMapper.getBrightness(mAmbientLux, mForegroundAppPackageName,
+                    mForegroundAppCategory);
+            if (mDarkThemeActive && mDarkThemeCorrection != null
+                    && mCurrentBrightnessMapper.getMode() == AUTO_BRIGHTNESS_MODE_DEFAULT
+                    && mCurrentBrightnessMapper.getPreset()
+                            == Settings.System.SCREEN_BRIGHTNESS_AUTOMATIC_NORMAL) {
+                value = mDarkThemeCorrection.adjust(mAmbientLux, value);
+            }
+        }
         mRawScreenAutoBrightness = value;
         float newScreenAutoBrightness = clampScreenBrightness(value);
 
@@ -1014,7 +1267,9 @@ public class AutomaticBrightnessController {
                 && newScreenAutoBrightness > mScreenDarkeningThreshold
                 && newScreenAutoBrightness < mScreenBrighteningThreshold;
 
-        if (withinThreshold && !isManuallySet && currentBrightnessWithinAllowedRange) {
+        // The stock ambient filter has already made the threshold decision.
+        if (!Float.isFinite(mHonorTarget) && withinThreshold && !isManuallySet
+                && currentBrightnessWithinAllowedRange) {
             if (mLoggingEnabled) {
                 Slog.d(TAG, "ignoring newScreenAutoBrightness: "
                         + mScreenDarkeningThreshold + " < " + newScreenAutoBrightness
@@ -1435,7 +1690,7 @@ public class AutomaticBrightnessController {
     private final SensorEventListener mLightSensorListener = new SensorEventListener() {
         @Override
         public void onSensorChanged(SensorEvent event) {
-            if (mLightSensorEnabled) {
+            if (mLightSensorEnabled && mHonorLux == null) {
                 // The time received from the sensor is in nano seconds, hence changing it to ms
                 final long time = TimeUnit.NANOSECONDS.toMillis(event.timestamp);
                 final float lux = event.values[0];
