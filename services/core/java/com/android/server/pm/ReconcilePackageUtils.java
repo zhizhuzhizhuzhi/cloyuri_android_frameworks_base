@@ -35,6 +35,7 @@ import android.os.Process;
 import android.os.SystemProperties;
 import android.util.ArrayMap;
 import android.util.Log;
+import android.util.PackageUtils;
 import android.util.Slog;
 
 import com.android.internal.pm.parsing.pkg.ParsedPackage;
@@ -153,6 +154,15 @@ final class ReconcilePackageUtils {
             final boolean isApex = (scanFlags & SCAN_AS_APEX) != 0;
             SharedUserSetting sharedUserSetting = settings.getSharedUserSettingLPr(
                     signatureCheckPs);
+            // This rule admits an exact image-owned package while retaining its real signer.
+            // It does not confer platform signing permissions or merge unrelated lineages.
+            final boolean pinnedPreinstalledSharedUid = sharedUserSetting != null
+                    && signingDetails != null && signingDetails != SigningDetails.UNKNOWN
+                    && systemConfig.isPreinstalledSharedUidAllowed(
+                            parsedPackage.getPackageName(), sharedUserSetting.name,
+                            parsedPackage.getBaseApkPath(),
+                            PackageUtils.computeSignaturesSha256Digests(
+                                    signingDetails.getSignatures()), isSystemPackage);
             if (ksms.shouldCheckUpgradeKeySetLocked(
                     signatureCheckPs, sharedUserSetting, scanFlags)) {
                 if (ksms.checkUpgradeKeySetLocked(signatureCheckPs, parsedPackage)) {
@@ -178,8 +188,8 @@ final class ReconcilePackageUtils {
                     final boolean isRollback = installRequest.isRollback();
                     final boolean compatMatch =
                             PackageManagerServiceUtils.verifySignatures(signatureCheckPs,
-                                    sharedUserSetting, disabledPkgSetting,
-                                    signingDetails, compareCompat,
+                                    pinnedPreinstalledSharedUid ? null : sharedUserSetting,
+                                    disabledPkgSetting, signingDetails, compareCompat,
                                     compareRecover, isRollback);
                     // The new KeySets will be re-added later in the scanning process.
                     if (compatMatch) {
@@ -214,7 +224,7 @@ final class ReconcilePackageUtils {
                     // if this is is a sharedUser, check to see if the new package is signed by a
                     // newer signing certificate than the existing one, and if so, copy over the new
                     // details
-                    if (sharedUserSetting != null) {
+                    if (sharedUserSetting != null && !pinnedPreinstalledSharedUid) {
                         // Attempt to merge the existing lineage for the shared SigningDetails with
                         // the lineage of the new package; if the shared SigningDetails are not
                         // returned this indicates the new package added new signers to the lineage
@@ -258,7 +268,7 @@ final class ReconcilePackageUtils {
                     // updating
                     // the signatures on the first package scanned for the shared user (i.e. if the
                     // signaturesChanged state hasn't been initialized yet in SharedUserSetting).
-                    if (sharedUserSetting != null) {
+                    if (sharedUserSetting != null && !pinnedPreinstalledSharedUid) {
                         if (sharedUserSetting.signaturesChanged != null
                                 && !PackageManagerServiceUtils.canJoinSharedUserId(
                                 parsedPackage.getPackageName(), parsedPackage.getSigningDetails(),

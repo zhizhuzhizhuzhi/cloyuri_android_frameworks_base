@@ -31,6 +31,8 @@ import android.os.Build;
 import android.os.CarrierAssociatedAppEntry;
 import android.os.Environment;
 import android.os.FileUtils;
+
+import com.android.server.pm.PreinstalledSharedUidPolicy;
 import android.os.Process;
 import android.os.SystemProperties;
 import android.os.Trace;
@@ -400,6 +402,9 @@ public class SystemConfig {
     // Which packages (key) are allowed to join particular SharedUid (value).
     @NonNull private final ArrayMap<String, String> mPackageToSharedUidAllowList = new ArrayMap<>();
 
+    private final ArrayMap<String, PreinstalledSharedUidPolicy> mPreinstalledSharedUidPolicies =
+            new ArrayMap<>();
+
     // A map of preloaded package names and the path to its app metadata file path.
     private final ArrayMap<String, String> mAppMetadataFilePaths = new ArrayMap<>();
 
@@ -661,6 +666,13 @@ public class SystemConfig {
 
     public Set<String> getInitialNonStoppedSystemPackages() {
         return mInitialNonStoppedSystemPackages;
+    }
+
+    public boolean isPreinstalledSharedUidAllowed(String packageName, String sharedUid,
+            String baseApkPath, String[] currentCertificateSha256, boolean systemDirectory) {
+        PreinstalledSharedUidPolicy policy = mPreinstalledSharedUidPolicies.get(packageName);
+        return policy != null && policy.matches(packageName, sharedUid, baseApkPath,
+                currentCertificateSha256, systemDirectory);
     }
 
     @NonNull
@@ -1126,6 +1138,9 @@ public class SystemConfig {
                         break;
                     case "initial-package-state":
                         readInitialPackageState(parser, permFile, name);
+                        break;
+                    case "preinstalled-shared-uid":
+                        readPreinstalledSharedUid(parser, permFile);
                         break;
                     case "allow-package-shareduid":
                         readAllowPackageSharedUid(parser, permFile, name);
@@ -2044,6 +2059,31 @@ public class SystemConfig {
                     + " at " + parser.getPositionDescription());
         } else if (!Boolean.parseBoolean(stopped)) {
             mInitialNonStoppedSystemPackages.add(pkgName);
+        }
+        XmlUtils.skipCurrentTag(parser);
+    }
+
+    private void readPreinstalledSharedUid(XmlPullParser parser, File permFile)
+            throws IOException, XmlPullParserException {
+        if (!PreinstalledSharedUidPolicy.isImmutablePath(permFile.getCanonicalPath())) {
+            Slog.w(TAG, "Ignoring preinstalled shared UID policy outside platform partitions");
+            XmlUtils.skipCurrentTag(parser);
+            return;
+        }
+        try {
+            PreinstalledSharedUidPolicy policy = new PreinstalledSharedUidPolicy(
+                    parser.getAttributeValue(null, "package"),
+                    parser.getAttributeValue(null, "shareduid"),
+                    parser.getAttributeValue(null, "apk"),
+                    parser.getAttributeValue(null, "certificateSha256"));
+            // Conflicting definitions must never silently replace a trust decision.
+            if (mPreinstalledSharedUidPolicies.containsKey(policy.packageName)) {
+                throw new IllegalStateException("Duplicate preinstalled shared UID policy for "
+                        + policy.packageName);
+            }
+            mPreinstalledSharedUidPolicies.put(policy.packageName, policy);
+        } catch (IllegalArgumentException e) {
+            Slog.w(TAG, "Invalid preinstalled shared UID policy in " + permFile, e);
         }
         XmlUtils.skipCurrentTag(parser);
     }
