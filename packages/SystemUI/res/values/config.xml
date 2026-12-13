@@ -312,6 +312,9 @@
     <!-- Doze: pulse parameter - once faded in, how long does it stay visible? -->
     <integer name="doze_pulse_duration_visible">6000</integer>
 
+    <!-- Undocked AOD visibility per Doze session, in ms. Zero keeps AOD on. -->
+    <integer name="doze_always_on_timeout">0</integer>
+
     <!-- Doze: pulse parameter - how long does it take to fade out? -->
     <integer name="doze_pulse_duration_out">600</integer>
 

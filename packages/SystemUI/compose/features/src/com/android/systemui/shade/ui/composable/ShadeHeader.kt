@@ -808,10 +808,6 @@ private fun ContentScope.StatusIcons(
         remember(statusIconContext, iconManager) { statusIconContext.movableContent(iconManager) }
 
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        AndroidView(
-            factory = { com.android.systemui.statusbar.policy.NetworkSpeedView(it, null) },
-            update = { it.setTextColor(foregroundColor) },
-        )
         // TODO(408001821): Add support for background color like [TintedIconManager.setTint].
         if (SystemStatusIconsInCompose.isEnabled) {
             SystemStatusIcons(

@@ -49,6 +49,9 @@ public class ShadeCarrier extends LinearLayout {
     @Nullable
     private CellSignalState mLastSignalState;
     private boolean mMobileSignalInitialized = false;
+    private int mHeaderStyle;
+    private int mHeaderForeground;
+    private int mHeaderBackground;
     private boolean mIsSingleCarrier;
 
     public ShadeCarrier(Context context) {
@@ -92,6 +95,10 @@ public class ShadeCarrier extends LinearLayout {
         mMobileGroup.setVisibility(View.GONE);
         mSpacer.setVisibility(View.GONE);
         mCarrierText.setVisibility(View.GONE);
+        // Subscriptions can arrive after the header has already been themed.
+        if (mHeaderStyle != 0) {
+            mobileView.setStyleAndTint(mHeaderStyle, mHeaderForeground, mHeaderBackground);
+        }
         addView(mobileView);
     }
 
@@ -112,8 +119,9 @@ public class ShadeCarrier extends LinearLayout {
         mSpacer.setVisibility(isSingleCarrier ? View.VISIBLE : View.GONE);
         if (visible) {
             mMobileRoaming.setVisibility(state.roaming ? View.VISIBLE : View.GONE);
-            ColorStateList colorStateList = Utils.getColorAttr(mContext,
-                    android.R.attr.textColorPrimary);
+            ColorStateList colorStateList = mHeaderStyle == 0
+                    ? Utils.getColorAttr(mContext, android.R.attr.textColorPrimary)
+                    : ColorStateList.valueOf(mHeaderForeground);
             mMobileRoaming.setImageTintList(colorStateList);
             mMobileSignal.setImageTintList(colorStateList);
 
@@ -162,7 +170,14 @@ public class ShadeCarrier extends LinearLayout {
 
     /** Update the text appearance of the text and the tint of the icon */
     public void updateTextAppearanceAndTint(@StyleRes int resId, int fgColor, int bgColor) {
+        mHeaderStyle = resId;
+        mHeaderForeground = fgColor;
+        mHeaderBackground = bgColor;
         mCarrierText.setTextAppearance(resId);
+        mCarrierText.setTextColor(fgColor);
+        ColorStateList tint = ColorStateList.valueOf(fgColor);
+        mMobileSignal.setImageTintList(tint);
+        mMobileRoaming.setImageTintList(tint);
         if (mModernMobileView != null) {
             mModernMobileView.setStyleAndTint(resId, fgColor, bgColor);
         }

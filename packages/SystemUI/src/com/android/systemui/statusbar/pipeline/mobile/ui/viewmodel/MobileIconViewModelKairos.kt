@@ -74,6 +74,7 @@ class MobileIconViewModelKairos(
     override val iconInteractor: MobileIconInteractorKairos,
     private val airplaneModeInteractor: AirplaneModeInteractor,
     private val constants: ConnectivityConstants,
+    isRoamingIconHidden: State<Boolean> = stateOf(false),
 ) : MobileIconViewModelKairosCommon, KairosBuilder by kairosBuilder() {
 
     private val isAirplaneMode: State<Boolean> = buildState {
@@ -116,7 +117,10 @@ class MobileIconViewModelKairos(
     override val contentDescription: KairosState<MobileContentDescription?> =
         vmProvider.flatMap { it.contentDescription }
 
-    override val roaming: KairosState<Boolean> = vmProvider.flatMap { it.roaming }
+    override val roaming: KairosState<Boolean> =
+        combine(vmProvider.flatMap { it.roaming }, isRoamingIconHidden) { roaming, hidden ->
+            roaming && !hidden
+        }
 
     override val networkTypeIcon: KairosState<Icon.Resource?> =
         vmProvider.flatMap { it.networkTypeIcon }

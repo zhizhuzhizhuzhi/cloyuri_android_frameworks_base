@@ -72,6 +72,8 @@ import com.android.systemui.statusbar.systemstatusicons.wifi.ui.viewmodel.wifiIc
 import com.android.systemui.statusbar.systemstatusicons.zenmode.ui.viewmodel.zenModeIconViewModelFactory
 import com.android.systemui.volume.data.repository.fakeAudioRepository
 import com.android.systemui.shared.settings.data.repository.secureSettingsRepository
+import com.android.systemui.statusbar.policy.NetworkSpeedIcon
+import kotlinx.coroutines.flow.flowOf
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 
@@ -102,6 +104,7 @@ val Kosmos.systemStatusIconsViewModelFactory by
                         mobileSystemStatusIconsViewModelFactory,
                     muteIconViewModelFactory = muteIconViewModelFactory,
                     nextAlarmIconViewModelFactory = nextAlarmIconViewModelFactory,
+                    networkSpeedIcon = NetworkSpeedIcon(flowOf("")),
                     ttyIconViewModelFactory = ttyIconViewModelFactory,
                     vibrateIconViewModelFactory = vibrateIconViewModelFactory,
                     vpnIconViewModelFactory = vpnIconViewModelFactory,

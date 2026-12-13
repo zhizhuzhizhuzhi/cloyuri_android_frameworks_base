@@ -126,6 +126,8 @@ interface MobileIconsInteractor {
     val isUserSetUp: StateFlow<Boolean>
     /** True if we're configured to force-hide the mobile icons and false otherwise. */
     val isForceHidden: Flow<Boolean>
+    val isRoamingIconHidden: Flow<Boolean>
+        get() = flowOf(false)
     /**
      * True if the device-level service state (with -1 subscription id) reports emergency calls
      * only. This value is only useful when there are no other subscriptions OR all existing
@@ -430,6 +432,11 @@ constructor(
         connectivityRepository.forceHiddenSlots
             .map { it.contains(ConnectivitySlot.MOBILE) }
             .stateIn(scope, SharingStarted.WhileSubscribed(), false)
+    override val isRoamingIconHidden: Flow<Boolean> =
+        connectivityRepository.forceHiddenSlots
+            .map { ConnectivitySlot.MOBILE_ROAMING in it }
+            .distinctUntilChanged()
+
     override val isDeviceInEmergencyCallsOnlyMode: Flow<Boolean> =
         mobileConnectionsRepo.isDeviceEmergencyCallCapable
 

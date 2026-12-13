@@ -154,6 +154,7 @@ constructor(
                 airplaneModeInteractor,
                 constants,
                 vmScope,
+                isRoamingIconHidden = interactor.isRoamingIconHidden,
             )
         return Pair(vm, vmScope)
     }

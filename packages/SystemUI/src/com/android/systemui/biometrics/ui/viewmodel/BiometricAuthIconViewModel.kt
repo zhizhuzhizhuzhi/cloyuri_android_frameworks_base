@@ -321,12 +321,24 @@ constructor(
     val udfpsOverlayParams: StateFlow<UdfpsOverlayParams> =
         udfpsOverlayInteractor.udfpsOverlayParams
 
+    // Use the same device-owned visual diameter as the lockscreen. Sensor hit bounds stay native.
+    private fun udfpsVisualSize(size: Int): Int {
+        val scale = applicationContext.resources.getInteger(
+            com.android.internal.R.integer.config_cloyuriUdfpsBackgroundScalePercent
+        )
+        return if (scale == 100) size else Math.round(size / 2f * scale / 100f) * 2
+    }
+
     private val udfpsSensorWidth: Flow<Int> = udfpsOverlayParams.map { it.sensorBounds.width() }
     private val udfpsSensorHeight: Flow<Int> = udfpsOverlayParams.map { it.sensorBounds.height() }
 
     val udfpsSensorBounds: Flow<Rect> =
         combine(udfpsOverlayParams, displayStateInteractor.currentRotation) { params, rotation ->
                 val rotatedBounds = Rect(params.sensorBounds)
+                rotatedBounds.inset(
+                    -(udfpsVisualSize(rotatedBounds.width()) - rotatedBounds.width()) / 2,
+                    -(udfpsVisualSize(rotatedBounds.height()) - rotatedBounds.height()) / 2,
+                )
                 RotationUtils.rotateBounds(
                     rotatedBounds,
                     params.naturalDisplayWidth,
@@ -355,7 +367,7 @@ constructor(
             if (modalities == BiometricAuthModalities.Face) {
                 Pair(faceIconWidth, faceIconHeight)
             } else if (hasUdfps) {
-                Pair(udfpsSensorWidth, udfpsSensorHeight)
+                Pair(udfpsVisualSize(udfpsSensorWidth), udfpsVisualSize(udfpsSensorHeight))
             } else {
                 Pair(fingerprintIconWidth, fingerprintIconHeight)
             }

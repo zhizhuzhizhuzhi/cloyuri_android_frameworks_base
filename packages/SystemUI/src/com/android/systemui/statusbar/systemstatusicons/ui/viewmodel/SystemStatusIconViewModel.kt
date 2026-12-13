@@ -58,6 +58,10 @@ sealed interface SystemStatusIconViewModel {
         val stackedMobileIconViewModel: StackedMobileIconViewModel
     }
 
+    interface NetworkSpeed : SystemStatusIconViewModel {
+        val text: String
+    }
+
     /** Used for icons that come from an external process. */
     interface External : SystemStatusIconViewModel {
         val statusBarIcon: StatusBarIcon

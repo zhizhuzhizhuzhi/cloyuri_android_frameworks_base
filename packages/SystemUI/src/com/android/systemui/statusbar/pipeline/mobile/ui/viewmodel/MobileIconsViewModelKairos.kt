@@ -215,6 +215,7 @@ constructor(
                 iconInteractor = iconInteractor,
                 airplaneModeInteractor = airplaneModeInteractor,
                 constants = constants,
+                isRoamingIconHidden = interactor.isRoamingIconHidden,
             )
         }
 

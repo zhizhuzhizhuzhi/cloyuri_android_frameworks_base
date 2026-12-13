@@ -840,50 +840,6 @@ public class ScreenDecorations implements
 
         mWindowManager.addView(overlayView, getWindowLayoutParams(pos));
 
-        // Colored indicators must not be marked as monochrome display decorations.
-        // Preserve capture exclusion independently, including after surface replacement.
-        if (isPrivacyDotEnabled() && !DEBUG_SCREENSHOT_ROUNDED_CORNERS) {
-            final android.view.ViewRootImpl root = overlayView.getViewRootImpl();
-            final android.view.ViewRootImpl.SurfaceChangedCallback callback =
-                    new android.view.ViewRootImpl.SurfaceChangedCallback() {
-                        private void exclude(android.view.SurfaceControl.Transaction transaction) {
-                            final android.view.SurfaceControl surface = root.getSurfaceControl();
-                            if (surface != null && surface.isValid()) {
-                                transaction.setSkipScreenshot(surface, true);
-                            }
-                        }
-
-                        @Override
-                        public void surfaceCreated(android.view.SurfaceControl.Transaction t) {
-                            exclude(t);
-                        }
-
-                        @Override
-                        public void surfaceReplaced(android.view.SurfaceControl.Transaction t) {
-                            exclude(t);
-                        }
-
-                        @Override
-                        public void surfaceDestroyed() { }
-                    };
-            root.addSurfaceChangedCallback(callback);
-            try (android.view.SurfaceControl.Transaction t =
-                    new android.view.SurfaceControl.Transaction()) {
-                callback.surfaceCreated(t);
-                t.apply();
-            }
-            overlayView.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-                @Override
-                public void onViewAttachedToWindow(View v) { }
-
-                @Override
-                public void onViewDetachedFromWindow(View v) {
-                    root.removeSurfaceChangedCallback(callback);
-                    v.removeOnAttachStateChangeListener(this);
-                }
-            });
-        }
-
         overlayView.addOnLayoutChangeListener(new OnLayoutChangeListener() {
             @Override
             public void onLayoutChange(View v, int left, int top, int right, int bottom,
@@ -954,10 +910,7 @@ public class ScreenDecorations implements
 
     @VisibleForTesting
     WindowManager.LayoutParams getWindowLayoutParams(@BoundsPosition int pos) {
-        // A window containing colored privacy indicators is not a monochrome
-        // rounded-corner mask. Keep its RGBA content on the normal composition path.
-        final WindowManager.LayoutParams lp =
-                getWindowLayoutBaseParams(/* excludeFromScreenshots= */ !isPrivacyDotEnabled());
+        final WindowManager.LayoutParams lp = getWindowLayoutBaseParams();
         lp.width = getWidthLayoutParamByPos(pos);
         lp.height = getHeightLayoutParamByPos(pos);
         lp.setTitle(getWindowTitleByPos(pos));
@@ -1195,6 +1148,12 @@ public class ScreenDecorations implements
                 mLogger.logRotationChanged(oldRotation, mRotation);
             }
             setupDecorations();
+            for (int id: DISPLAY_CUTOUT_IDS) {
+                final View view = getOverlayView(id);
+                if (view instanceof DisplayCutoutView) {
+                    ((DisplayCutoutView) view).updateCutout();
+                }
+            }
             if (mOverlays != null) {
                 // Updating the layout params ensures that ViewRootImpl will call relayoutWindow(),
                 // which ensures that the forced seamless rotation will end, even if we updated

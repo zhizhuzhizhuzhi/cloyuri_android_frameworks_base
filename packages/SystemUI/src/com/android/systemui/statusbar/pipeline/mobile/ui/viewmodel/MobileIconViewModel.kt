@@ -89,6 +89,7 @@ class MobileIconViewModel(
     airplaneModeInteractor: AirplaneModeInteractor,
     constants: ConnectivityConstants,
     scope: CoroutineScope,
+    isRoamingIconHidden: Flow<Boolean> = flowOf(false),
 ) : MobileIconViewModelCommon {
     private val cellProvider by lazy {
         CellularIconViewModel(
@@ -128,7 +129,10 @@ class MobileIconViewModel(
     override val icon: Flow<SignalIconModel> = vmProvider.flatMapLatest { it.icon }
     override val contentDescription: Flow<MobileContentDescription?> =
         vmProvider.flatMapLatest { it.contentDescription }
-    override val roaming: Flow<Boolean> = vmProvider.flatMapLatest { it.roaming }
+    override val roaming: Flow<Boolean> =
+        combine(vmProvider.flatMapLatest { it.roaming }, isRoamingIconHidden) { roaming, hidden ->
+            roaming && !hidden
+        }.distinctUntilChanged()
     override val networkTypeIcon: Flow<Icon.Resource?> =
         vmProvider.flatMapLatest { it.networkTypeIcon }
     override val networkTypeBackground: StateFlow<Icon.Resource?> =

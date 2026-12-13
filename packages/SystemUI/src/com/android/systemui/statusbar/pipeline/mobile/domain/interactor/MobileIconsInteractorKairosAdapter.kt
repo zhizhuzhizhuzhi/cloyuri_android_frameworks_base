@@ -204,6 +204,12 @@ constructor(
                 nameTag("MobileIconsInteractorKairosAdapter.isForceHidden"),
             )
             .stateIn(scope, SharingStarted.WhileSubscribed(), false)
+    override val isRoamingIconHidden: Flow<Boolean> =
+        kairosInteractor.isRoamingIconHidden.toColdConflatedFlow(
+            kairosNetwork,
+            nameTag("MobileIconsInteractorKairosAdapter.isRoamingIconHidden"),
+        )
+
     override val isDeviceInEmergencyCallsOnlyMode: Flow<Boolean>
         get() = repo.isDeviceEmergencyCallCapable
 

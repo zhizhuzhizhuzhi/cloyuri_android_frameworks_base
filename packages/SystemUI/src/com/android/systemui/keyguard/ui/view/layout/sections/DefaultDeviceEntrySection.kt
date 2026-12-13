@@ -25,6 +25,7 @@ import android.view.WindowManager
 import androidx.annotation.VisibleForTesting
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintSet
+import com.android.internal.R as FrameworkR
 import com.android.systemui.biometrics.AuthController
 import com.android.systemui.customization.clocks.R as clocksR
 import com.android.systemui.dagger.qualifiers.Application
@@ -141,9 +142,16 @@ constructor(
                     str2 = "(${udfpsLocation.centerX}, ${udfpsLocation.centerY})"
                     str3 = "${authController.udfpsLocation}"
                 }
+                val backgroundScale = context.resources.getInteger(
+                    FrameworkR.integer.config_cloyuriUdfpsBackgroundScalePercent
+                )
+                // Only the visual background uses the configured size.
+                val backgroundRadius =
+                    if (backgroundScale == 100) udfpsLocation.radius
+                    else Math.round(udfpsLocation.radius * backgroundScale / 100f).toFloat()
                 centerIcon(
                     Point(udfpsLocation.centerX.toInt(), udfpsLocation.centerY.toInt()),
-                    udfpsLocation.radius,
+                    backgroundRadius,
                     constraintSet,
                 )
             }

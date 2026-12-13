@@ -20,6 +20,7 @@ import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.statusbar.pipeline.icons.shared.model.BindableIcon
 import com.android.systemui.statusbar.pipeline.mobile.ui.StackedMobileBindableIcon
 import com.android.systemui.statusbar.pipeline.satellite.ui.DeviceBasedSatelliteBindableIcon
+import com.android.systemui.statusbar.policy.NetworkSpeedIcon
 import javax.inject.Inject
 
 /**
@@ -43,10 +44,11 @@ constructor(
     /** Bindables go here */
     oemSatellite: DeviceBasedSatelliteBindableIcon,
     stackedMobile: StackedMobileBindableIcon,
+    networkSpeed: NetworkSpeedIcon,
 ) : BindableIconsRegistry {
     /**
      * Adding the injected bindables to this list will get them registered with
      * StatusBarIconController
      */
-    override val bindableIcons: List<BindableIcon> = listOf(oemSatellite, stackedMobile)
+    override val bindableIcons: List<BindableIcon> = listOf(oemSatellite, stackedMobile, networkSpeed)
 }

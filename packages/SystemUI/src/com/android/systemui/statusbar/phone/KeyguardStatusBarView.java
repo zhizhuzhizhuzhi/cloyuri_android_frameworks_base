@@ -320,7 +320,8 @@ public class KeyguardStatusBarView extends RelativeLayout {
         final int minRight = (!isLayoutRtl() && mIsPrivacyDotEnabled)
                 ? Math.max(mMinDotWidth, mPadding.right) : mPadding.right;
 
-        int top = waterfallTop + mPadding.top;
+        int top = waterfallTop + mPadding.top
+                + PhoneStatusBarView.cameraRowPadding(mDisplayCutout);
         setPadding(minLeft, top, minRight, 0);
     }
 

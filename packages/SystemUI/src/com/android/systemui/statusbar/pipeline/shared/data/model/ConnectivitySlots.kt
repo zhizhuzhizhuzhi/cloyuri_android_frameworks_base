@@ -34,6 +34,7 @@ class ConnectivitySlots @Inject constructor(context: Context) {
     private val slotByName: Map<String, ConnectivitySlot> = mapOf(
         airplaneSlot to ConnectivitySlot.AIRPLANE,
         mobileSlot to ConnectivitySlot.MOBILE,
+        "mobile_roaming" to ConnectivitySlot.MOBILE_ROAMING,
         wifiSlot to ConnectivitySlot.WIFI,
         ethernetSlot to ConnectivitySlot.ETHERNET
     )
@@ -52,5 +53,6 @@ enum class ConnectivitySlot {
     AIRPLANE,
     ETHERNET,
     MOBILE,
+    MOBILE_ROAMING,
     WIFI,
 }

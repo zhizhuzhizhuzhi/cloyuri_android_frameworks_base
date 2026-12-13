@@ -156,14 +156,14 @@ constructor(
                 interpolator = null
                 addUpdateListener { currentAnimatedView?.view?.alpha = animatedValue as Float }
             }
-        currentAnimatedView?.contentView?.alpha = 0f
+        currentAnimatedView?.setContentAlpha(0f)
         val contentAlphaIn =
             ValueAnimator.ofFloat(0f, 1f).apply {
                 startDelay = 10.frames
                 duration = 10.frames
                 interpolator = null
                 addUpdateListener {
-                    currentAnimatedView?.contentView?.alpha = animatedValue as Float
+                    currentAnimatedView?.setContentAlpha(animatedValue as Float)
                 }
             }
         val moveIn =
@@ -203,6 +203,15 @@ constructor(
     }
 
     private fun createMoveOutAnimationForDot(): Animator {
+        // Fade the icon before the shrinking background clips it into the dot.
+        val contentAlphaOut =
+            ValueAnimator.ofFloat(1f, 0f).apply {
+                duration = 5.frames
+                interpolator = null
+                addUpdateListener {
+                    currentAnimatedView?.setContentAlpha(animatedValue as Float)
+                }
+            }
         val width1 =
             ValueAnimator.ofInt(chipWidth, chipMinWidth).apply {
                 duration = 9.frames
@@ -260,7 +269,7 @@ constructor(
             }
 
         val animSet = AnimatorSet()
-        animSet.playTogether(width1, width2, height1, height2, moveOut)
+        animSet.playTogether(contentAlphaOut, width1, width2, height1, height2, moveOut)
         return animSet
     }
 
@@ -278,7 +287,7 @@ constructor(
                 duration = 5.frames
                 interpolator = null
                 addUpdateListener {
-                    currentAnimatedView?.contentView?.alpha = animatedValue as Float
+                    currentAnimatedView?.setContentAlpha(animatedValue as Float)
                 }
             }
 
@@ -359,8 +368,7 @@ constructor(
      */
     private fun updateChipBounds(chip: BackgroundAnimatableView, contentArea: Rect) {
         // decide which direction we're animating from, and then set some screen coordinates
-        // Match the persistent dot, which is vertically centered in the content
-        // area remaining below the status bar's top padding.
+        // The persistent dot is centered below the status bar's top padding.
         val paddingTop = contentInsetsProvider.getStatusBarPaddingTop()
         val chipTop =
             contentArea.top + (contentArea.height() + paddingTop - chip.view.measuredHeight) / 2
@@ -452,6 +460,10 @@ interface BackgroundAnimatableView {
 
     val contentView: View? // This will be alpha faded during appear and disappear animation
         get() = null
+
+    fun setContentAlpha(alpha: Float) {
+        contentView?.alpha = alpha
+    }
 
     val chipWidth: Int
         get() = view.measuredWidth

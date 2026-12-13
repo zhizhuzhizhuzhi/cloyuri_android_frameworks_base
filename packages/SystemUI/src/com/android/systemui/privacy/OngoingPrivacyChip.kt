@@ -24,6 +24,7 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.annotation.VisibleForTesting
+import androidx.core.view.children
 import com.android.settingslib.Utils
 import com.android.systemui.Flags
 import com.android.systemui.res.R
@@ -41,6 +42,7 @@ constructor(
     private var iconMargin = 0
     private var iconSize = 0
     private var iconColor = 0
+    private var iconAlpha = 1f
     private var chipDrawable: GradientDrawable? = null
 
     @VisibleForTesting val iconsContainer: LinearLayout
@@ -81,6 +83,11 @@ constructor(
         iconsContainer.setLeftTopRightBottom(l - left, t - top, r - left, b - top)
     }
 
+    override fun setContentAlpha(alpha: Float) {
+        iconAlpha = alpha
+        iconsContainer.children.forEach { it.alpha = alpha }
+    }
+
     // Should only be called if the builder icons or app changed
     private fun updateView(builder: PrivacyChipBuilder) {
         fun setIcons(chipBuilder: PrivacyChipBuilder, iconsContainer: ViewGroup) {
@@ -92,6 +99,7 @@ constructor(
                     ImageView(context).apply {
                         setImageDrawable(it)
                         scaleType = ImageView.ScaleType.CENTER_INSIDE
+                        alpha = iconAlpha
                     }
                 iconsContainer.addView(image, iconSize, iconSize)
                 if (i != 0) {

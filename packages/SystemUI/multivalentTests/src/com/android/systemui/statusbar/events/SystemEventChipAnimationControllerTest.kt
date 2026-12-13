@@ -207,7 +207,28 @@ class SystemEventChipAnimationControllerTest : SysuiTestCase() {
         }
     }
 
+    @Test
+    fun collapseToDot_fadesContentBeforeRemovingChip() {
+        controller.prepareChipAnimation(viewCreator)
+        testView.alpha = 1f
+
+        val animation = controller.onSystemEventAnimationFinish(hasPersistentDot = true)
+        animation.start()
+        animatorTestRule.advanceTimeBy(130)
+
+        assertThat(testView.animatedContentAlpha).isEqualTo(0f)
+        assertThat(testView.alpha).isEqualTo(1f)
+        assertThat(testView.parent).isNotNull()
+        animation.end()
+    }
+
     private class TestView(context: Context) : View(context), BackgroundAnimatableView {
+        var animatedContentAlpha = 1f
+
+        override fun setContentAlpha(alpha: Float) {
+            animatedContentAlpha = alpha
+        }
+
         override val view: View
             get() = this
 

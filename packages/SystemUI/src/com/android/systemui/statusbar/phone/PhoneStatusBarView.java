@@ -428,6 +428,16 @@ public class PhoneStatusBarView extends FrameLayout {
         lp.height = bounds.height();
     }
 
+    // HNAAP reports the full 135px safe area, with the camera centered at y=81.
+    // Shift only the icon rows; the privacy indicator uses separate insets.
+    static int cameraRowPadding(DisplayCutout cutout) {
+        if (cutout == null || !android.os.SystemProperties.getBoolean("ro.cloyuri.compat.hd217_panel", false)) return 0;
+        final Rect top = cutout.getBoundingRectTop();
+        if (top.isEmpty() || top.top != 0) return 0;
+        // Center the remaining row at 81/135 of the scaled safe height.
+        return Math.round(top.height() * (2f * 81f / 135f - 1f));
+    }
+
     private void updateSafeInsets() {
         if (mInsetsFetcher == null) {
             Log.e(TAG, "mInsetsFetcher unexpectedly null");
@@ -437,7 +447,7 @@ public class PhoneStatusBarView extends FrameLayout {
         Insets insets = mInsetsFetcher.fetchInsets();
         setPadding(
                 insets.left,
-                insets.top,
+                insets.top + cameraRowPadding(mDisplayCutout),
                 insets.right,
                 getPaddingBottom());
     }

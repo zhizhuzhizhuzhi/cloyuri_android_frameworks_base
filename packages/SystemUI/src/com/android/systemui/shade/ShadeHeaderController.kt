@@ -354,6 +354,11 @@ constructor(
 
         iconManager = tintedIconManagerFactory.create(iconContainer, StatusBarLocation.QS)
         iconManager.setTint(fgColor, bgColor)
+        mShadeCarrierGroup.updateTextAppearanceAndTint(
+            R.style.TextAppearance_QS_Status,
+            fgColor,
+            bgColor,
+        )
 
         // Configure the correct margins for the system icon container
         val statusIcons = mView.requireViewById<AlphaOptimizedLinearLayout>(R.id.statusIcons)
@@ -538,6 +543,19 @@ constructor(
             }
         } else {
             changes += combinedShadeHeadersConstraintManager.emptyCutoutConstraints()
+        }
+
+        // Align the collapsed shade with the calibrated HNAAP status bar row.
+        if (android.os.SystemProperties.getBoolean("ro.cloyuri.compat.hd217_panel", false)) {
+            val top = cutout?.boundingRectTop
+            val shift = if (top != null && !top.isEmpty && top.top == 0 && !hasCornerCutout) {
+                top.height() * 0.1f
+            } else 0f
+            changes += ConstraintsChanges(qqsConstraintsChanges = {
+                setTranslationY(R.id.clock, shift)
+                setTranslationY(R.id.date, shift)
+                setTranslationY(R.id.shade_header_system_icons, shift)
+            })
         }
 
         view.setPadding(view.paddingLeft, sbInsets.top, view.paddingRight, view.paddingBottom)

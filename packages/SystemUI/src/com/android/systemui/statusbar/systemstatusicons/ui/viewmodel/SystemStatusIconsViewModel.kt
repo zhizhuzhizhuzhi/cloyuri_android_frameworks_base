@@ -17,6 +17,7 @@
 package com.android.systemui.statusbar.systemstatusicons.ui.viewmodel
 
 import android.content.Context
+import com.android.systemui.statusbar.policy.NetworkSpeedIcon
 import com.android.systemui.lifecycle.HydratedActivatable
 import com.android.systemui.statusbar.systemstatusicons.SystemStatusIconsInCompose
 import com.android.systemui.statusbar.systemstatusicons.airplane.ui.viewmodel.AirplaneModeIconViewModel
@@ -86,6 +87,7 @@ constructor(
     mobileSystemStatusIconsViewModelFactory: MobileSystemStatusIconsViewModel.Factory,
     muteIconViewModelFactory: MuteIconViewModel.Factory,
     nextAlarmIconViewModelFactory: NextAlarmIconViewModel.Factory,
+    networkSpeedIcon: NetworkSpeedIcon,
     ttyIconViewModelFactory: TtyIconViewModel.Factory,
     vibrateIconViewModelFactory: VibrateIconViewModel.Factory,
     vpnIconViewModelFactory: VpnIconViewModel.Factory,
@@ -113,6 +115,14 @@ constructor(
     private val mobileIcons by lazy { mobileSystemStatusIconsViewModelFactory.create(context) }
     private val muteIcon by lazy { muteIconViewModelFactory.create(context) }
     private val nextAlarmIcon by lazy { nextAlarmIconViewModelFactory.create(context) }
+    private val networkSpeedText by networkSpeedIcon.text.hydratedStateOf(initialValue = "")
+    private val networkSpeed = object : SystemStatusIconViewModel.NetworkSpeed {
+        override val slotName = networkSpeedIcon.slot
+        override val text: String
+            get() = networkSpeedText
+        override val visible: Boolean
+            get() = text.isNotEmpty()
+    }
     private val ttyIcon by lazy { ttyIconViewModelFactory.create(context) }
     private val vibrateIcon by lazy { vibrateIconViewModelFactory.create(context) }
     private val vpnIcon by lazy { vpnIconViewModelFactory.create(context) }
@@ -143,6 +153,7 @@ constructor(
             managedProfileIcon,
             mobileIcons,
             muteIcon,
+            networkSpeed,
             nextAlarmIcon,
             ttyIcon,
             vibrateIcon,

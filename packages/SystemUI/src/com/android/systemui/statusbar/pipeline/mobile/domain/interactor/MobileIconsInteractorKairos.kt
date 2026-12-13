@@ -126,6 +126,8 @@ interface MobileIconsInteractorKairos {
 
     /** True if we're configured to force-hide the mobile icons and false otherwise. */
     val isForceHidden: State<Boolean>
+    val isRoamingIconHidden: State<Boolean>
+        get() = stateOf(false)
 
     /**
      * True if the device-level service state (with -1 subscription id) reports emergency calls
@@ -441,6 +443,12 @@ constructor(
         connectivityRepository.forceHiddenSlots
             .toState(nameTag("MobileIconsInteractorKairosImpl.isForceHidden"))
             .map { it.contains(ConnectivitySlot.MOBILE) }
+    }
+
+    override val isRoamingIconHidden: State<Boolean> = buildState {
+        connectivityRepository.forceHiddenSlots
+            .toState(nameTag("MobileIconsInteractorKairosImpl.isRoamingIconHidden"))
+            .map { ConnectivitySlot.MOBILE_ROAMING in it }
     }
 
     override val isDeviceInEmergencyCallsOnlyMode: State<Boolean>

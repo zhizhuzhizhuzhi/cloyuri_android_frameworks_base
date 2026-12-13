@@ -20,6 +20,7 @@ import android.content.Context
 import android.hardware.fingerprint.FingerprintManager
 import android.util.Log
 import android.view.MotionEvent
+import com.android.internal.R as FrameworkR
 import com.android.systemui.biometrics.AuthController
 import com.android.systemui.biometrics.shared.model.UdfpsOverlayParams
 import com.android.systemui.biometrics.ui.viewmodel.UdfpsTouchOverlayViewModel
@@ -128,7 +129,13 @@ constructor(
         udfpsOverlayParams
             .map { params ->
                 val sensorWidth = params.nativeSensorBounds.right - params.nativeSensorBounds.left
-                val nativePadding = (sensorWidth - iconSize) / 2
+                val backgroundScale = context.resources.getInteger(
+                    FrameworkR.integer.config_cloyuriUdfpsBackgroundScalePercent
+                )
+                val backgroundPadding =
+                    if (backgroundScale == 100) 0
+                    else (Math.round(sensorWidth / 2f * backgroundScale / 100f) * 2 - sensorWidth) / 2
+                val nativePadding = (sensorWidth - iconSize) / 2 + backgroundPadding
                 // padding can be negative when udfpsOverlayParams has not been initialized yet.
                 max(0, (nativePadding * params.scaleFactor).toInt())
             }

@@ -24,8 +24,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.android.internal.statusbar.StatusBarIcon
 import com.android.systemui.common.shared.model.ContentDescription
 import com.android.systemui.common.shared.model.Icon as IconModel
@@ -35,6 +37,7 @@ import com.android.systemui.statusbar.icons.ui.compose.EllipsizingRow
 import com.android.systemui.statusbar.systemstatusicons.domain.interactor.SystemStatusIconBlocklistInteractor
 import com.android.systemui.statusbar.pipeline.mobile.ui.compose.MobileIcons
 import com.android.systemui.statusbar.pipeline.wifi.ui.compose.WifiIcon
+import com.android.systemui.statusbar.policy.NetworkSpeedTextView
 import com.android.systemui.statusbar.shared.ui.compose.StatusBarIcon
 import com.android.systemui.statusbar.systemstatusicons.ui.viewmodel.SystemStatusIconViewModel
 import com.android.systemui.statusbar.systemstatusicons.ui.viewmodel.SystemStatusIconsViewModel
@@ -73,6 +76,20 @@ fun SystemStatusIcons(
                         }
                         is SystemStatusIconViewModel.Wifi -> {
                             item(key = iconViewModel.slotName) { WifiIcon(iconViewModel) }
+                        }
+
+                        is SystemStatusIconViewModel.NetworkSpeed -> {
+                            item(key = iconViewModel.slotName) {
+                                val text = iconViewModel.text
+                                val tint = LocalContentColor.current.toArgb()
+                                AndroidView(
+                                    factory = { NetworkSpeedTextView(it) },
+                                    update = { view ->
+                                        view.text = text
+                                        view.setTextColor(tint)
+                                    },
+                                )
+                            }
                         }
 
                         is SystemStatusIconViewModel.MobileIcons -> {
