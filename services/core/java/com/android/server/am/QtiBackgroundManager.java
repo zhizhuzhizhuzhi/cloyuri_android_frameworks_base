@@ -34,6 +34,7 @@ import android.content.ComponentName;
 import android.content.pm.ApplicationInfo;
 import android.content.ContentResolver;
 import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
 import android.content.BroadcastReceiver;
 import android.content.IntentFilter;
 import android.provider.Settings;
@@ -1399,6 +1400,19 @@ public class QtiBackgroundManager {
                     curAdj, mFreezeAdjThreshold));
             }
             return SKIP_FREEZE;
+        }
+
+        // Media playback is perceptible work even when aggressive freezing is enabled.
+        // Check the running service types rather than the scheduling group or adj band:
+        // neither is a reliable substitute for an active media playback foreground service.
+        // The service record drops this type when playback leaves the foreground, so this
+        // does not create a permanent package exemption.
+        if (app.mServices.containsAnyForegroundServiceTypes(
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)) {
+            if (mUseDebug) {
+                Slog.d(TAG, "  [SKIP] Media playback foreground service: " + processName);
+            }
+            return FOREGROUND_SERVICE_ACTIVE;
         }
 
         final boolean isHighPriorityApp = (state.getCurAdj() >= Constants.FOREGROUND_APP_ADJ
