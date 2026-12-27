@@ -297,6 +297,8 @@ public class CommandQueue extends IStatusBar.Stub implements
         default void hideRecentApps(boolean triggeredFromAltTab, boolean triggeredFromHomeKey) { }
         default void toggleTaskbar() { }
         default void toggleRecentApps() { }
+
+        default void togglePowerButtonFlashlight() { }
         default void toggleSplitScreen() { }
         default void preloadRecentApps() { }
         default void dismissKeyboardShortcutsMenu() { }
@@ -862,6 +864,15 @@ public class CommandQueue extends IStatusBar.Stub implements
             mHandler.removeMessages(MSG_TOGGLE_TASKBAR);
             mHandler.obtainMessage(MSG_TOGGLE_TASKBAR, 0, 0, null).sendToTarget();
         }
+    }
+
+    @Override
+    public void togglePowerButtonFlashlight() {
+        mHandler.post(() -> {
+            for (Callbacks callback : mCallbacks) {
+                callback.togglePowerButtonFlashlight();
+            }
+        });
     }
 
     public void toggleRecentApps() {

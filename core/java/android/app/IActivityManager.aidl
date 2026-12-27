@@ -1072,12 +1072,4 @@ interface IActivityManager {
     CloyuriProcessUsage getCloyuriProcessUsage(in int[] pids);
     /** Stops the same cached app process that was sampled, if still eligible. @hide */
     boolean stopCloyuriCachedProcess(int pid, int uid, long startSequence);
-    /** Reads the caller user's optional PIF configuration. @hide */
-    String getCloyuriPifConfig();
-    /** Imports or removes the current user's keybox. @hide */
-    boolean setCloyuriKeybox(in String xml);
-    /** Reports whether the current user has an imported keybox. @hide */
-    boolean hasCloyuriKeybox();
-    /** Applies an opted-in keybox to the calling app's attestation chain. @hide */
-    byte[] applyCloyuriKeybox(in byte[] chain);
 }

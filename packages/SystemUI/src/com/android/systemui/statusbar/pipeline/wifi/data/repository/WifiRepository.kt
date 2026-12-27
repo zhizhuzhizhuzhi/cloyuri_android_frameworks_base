@@ -57,6 +57,9 @@ interface WifiRepository {
     /** Enables Wi-Fi. See [WifiManager.setWifiEnabled] */
     fun enableWifi()
 
+    /** Turns off the Wi-Fi radio through the same platform switch as Settings. */
+    fun disableWifi()
+
     /**
      * Pauses Wi-Fi by immediately disconnecting and restricting autojoin to all networks except for
      * carrier Wi-Fi networks of the current subscription ID. See

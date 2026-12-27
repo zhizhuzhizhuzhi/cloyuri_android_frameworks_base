@@ -1535,6 +1535,15 @@ public class UsbDeviceManager implements ActivityTaskManagerInternal.ScreenObser
                 case MSG_SET_CURRENT_FUNCTIONS:
                     long functions = (Long) msg.obj;
                     operationId = (int) msg.arg1;
+                    if (UsbManager.isSessionPeripheral(functions)
+                            && (!mBootCompleted || !mConnected || mHostConnected || mScreenLocked
+                                    || mCurrentUser != UserHandle.USER_SYSTEM
+                                    || !isUsbTransferAllowed()
+                                    || mContext.getSystemService(KeyguardManager.class)
+                                            .isKeyguardLocked())) {
+                        Slog.w(TAG, "Ignoring inactive or restricted USB peripheral session");
+                        break;
+                    }
                     setEnabledFunctions(functions, false, operationId);
                     break;
                 case MSG_SET_SCREEN_UNLOCKED_FUNCTIONS:
@@ -1564,7 +1573,7 @@ public class UsbDeviceManager implements ActivityTaskManagerInternal.ScreenObser
                         break;
                     }
                     if (mScreenLocked) {
-                        if (!mConnected) {
+                        if (!mConnected || UsbManager.isSessionPeripheral(mCurrentFunctions)) {
                             setEnabledFunctions(UsbManager.FUNCTION_NONE, false, operationId);
                         }
                     } else {
@@ -1716,6 +1725,7 @@ public class UsbDeviceManager implements ActivityTaskManagerInternal.ScreenObser
 
             return (functions & UsbManager.FUNCTION_MTP) != 0
                     || (functions & UsbManager.FUNCTION_PTP) != 0
+                    || UsbManager.isSessionPeripheral(functions & ~UsbManager.FUNCTION_ADB)
                     || isUvcActive;
         }
 
@@ -1784,6 +1794,9 @@ public class UsbDeviceManager implements ActivityTaskManagerInternal.ScreenObser
                         || (mCurrentFunctions == UsbManager.FUNCTION_NCM)) {
                     titleRes = com.android.internal.R.string.usb_tether_notification_title;
                     id = SystemMessage.NOTE_USB_TETHER;
+                } else if (UsbManager.isSessionPeripheral(mCurrentFunctions)) {
+                    titleRes = com.android.internal.R.string.usb_peripheral_notification_title;
+                    id = SystemMessage.NOTE_USB_ACCESSORY;
                 } else if (mCurrentFunctions == UsbManager.FUNCTION_UVC) {
                     titleRes = com.android.internal.R.string.usb_uvc_notification_title;
                     id = SystemMessage.NOTE_USB_UVC;
@@ -2588,6 +2601,12 @@ public class UsbDeviceManager implements ActivityTaskManagerInternal.ScreenObser
                             if (DEBUG) Slog.d(TAG, "Masking out CTRL in mCurrentFunctions");
                             mCurrentFunctions = mCurrentFunctions & ~FUNCTION_CTRL;
                         }
+                        // A previous Settings session never survives a system server restart.
+                        if (UsbManager.isSessionPeripheral(mCurrentFunctions)) {
+                            setEnabledFunctions(UsbManager.FUNCTION_NONE, false, operationId);
+                            finishBoot(operationId);
+                            break;
+                        }
                         Slog.i(TAG,
                                 "mCurrentFunctions:" + mCurrentFunctions + "applied:" + msg.arg1);
                         mCurrentFunctionsApplied = msg.arg1 == 1;
@@ -2769,8 +2788,9 @@ public class UsbDeviceManager implements ActivityTaskManagerInternal.ScreenObser
                 boolean chargingFunctions = functions == UsbManager.FUNCTION_NONE;
                 functions = getAppliedFunctions(functions);
 
-                if (mUsbDeviceManager.mEnableAoaUserspaceImplementation) {
-                    // Always add CTRL if userspace aoa is enabled
+                if (mUsbDeviceManager.mEnableAoaUserspaceImplementation
+                        && !UsbManager.isSessionPeripheral(mCurrentFunctions)) {
+                    // The manual peripheral compositions cannot include the AOA control endpoint.
                     functions = functions | FUNCTION_CTRL;
                 }
                 // Set the new USB configuration.

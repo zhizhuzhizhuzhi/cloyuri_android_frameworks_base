@@ -852,9 +852,7 @@ public class MobileSignalController extends SignalController<MobileState, Mobile
         MobileIconGroup iconGroup = mDefaultIcons;
         int overrideNetworkType = mCurrentState.telephonyDisplayInfo.getOverrideNetworkType();
         String iconKey = null;
-        if (overrideNetworkType == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NONE
-                || overrideNetworkType == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_NSA_MMWAVE
-                || overrideNetworkType == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_NSA ){
+        if (overrideNetworkType == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NONE) {
             int networkType = mCurrentState.telephonyDisplayInfo.getNetworkType();
             if (networkType == TelephonyManager.NETWORK_TYPE_UNKNOWN) {
                 networkType = mCurrentState.getVoiceNetworkType();

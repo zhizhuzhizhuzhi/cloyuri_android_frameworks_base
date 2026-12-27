@@ -126,6 +126,52 @@ class FromDozingTransitionInteractorTest(flags: FlagsParameterization?) : SysuiT
     }
 
     @Test
+    @DisableFlags(FLAG_WAKEFULNESS_FOR_ANIMATIONS, FLAG_KEYGUARD_WM_STATE_REFACTOR, FLAG_SCENE_CONTAINER)
+    fun biometricDismissalDuringWakeDebounce_goesDirectlyToGone() =
+        kosmos.runTest {
+            fakeKeyguardRepository.setKeyguardShowing(true)
+            powerInteractor.setAwakeForTest()
+            advanceTimeBy(13.milliseconds)
+            fakeKeyguardRepository.setBiometricUnlockState(
+                BiometricUnlockMode.WAKE_AND_DISMISS_FROM_DREAM
+            )
+            advanceTimeBy(2.milliseconds)
+            fakeKeyguardRepository.setBiometricUnlockState(BiometricUnlockMode.NONE)
+            advanceTimeBy(100.milliseconds)
+
+            assertThat(transitionRepository)
+                .startedTransition(from = KeyguardState.DOZING, to = KeyguardState.GONE)
+        }
+
+    @Test
+    @DisableFlags(FLAG_WAKEFULNESS_FOR_ANIMATIONS, FLAG_KEYGUARD_WM_STATE_REFACTOR, FLAG_SCENE_CONTAINER)
+    fun biometricDismissalBeforeWake_waitsForWake() =
+        kosmos.runTest {
+            fakeKeyguardRepository.setBiometricUnlockState(BiometricUnlockMode.WAKE_AND_DISMISS)
+            runCurrent()
+            assertThat(transitionRepository).noTransitionsStarted()
+            powerInteractor.setAwakeForTest()
+            runCurrent()
+            assertThat(transitionRepository)
+                .startedTransition(from = KeyguardState.DOZING, to = KeyguardState.GONE)
+        }
+
+    @Test
+    @DisableFlags(FLAG_WAKEFULNESS_FOR_ANIMATIONS, FLAG_KEYGUARD_WM_STATE_REFACTOR, FLAG_SCENE_CONTAINER)
+    fun wakeWithoutDismissal_staysLocked() =
+        kosmos.runTest {
+            fakeKeyguardRepository.setKeyguardShowing(true)
+            powerInteractor.setAwakeForTest()
+            advanceTimeBy(13.milliseconds)
+            fakeKeyguardRepository.setBiometricUnlockState(BiometricUnlockMode.ONLY_WAKE)
+            runCurrent()
+            assertThat(transitionRepository).noTransitionsStarted()
+            advanceTimeBy(100.milliseconds)
+            assertThat(transitionRepository)
+                .startedTransition(from = KeyguardState.DOZING, to = KeyguardState.LOCKSCREEN)
+        }
+
+    @Test
     @EnableFlags(FLAG_KEYGUARD_WM_STATE_REFACTOR)
     fun testTransitionToLockscreen_onWakeup() =
         kosmos.runTest {

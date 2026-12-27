@@ -17,14 +17,17 @@
 package com.android.systemui.navigationbar;
 
 import static android.content.Intent.ACTION_OVERLAY_CHANGED;
+import static android.view.WindowManagerPolicyConstants.NAV_BAR_MODE_GESTURAL;
 
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.om.IOverlayManager;
+import android.content.om.OverlayInfo;
 import android.content.pm.PackageManager;
 import android.content.res.ApkAssets;
+import android.database.ContentObserver;
 import android.os.PatternMatcher;
 import android.os.RemoteException;
 import android.os.ServiceManager;
@@ -58,6 +61,8 @@ public class NavigationModeController implements Dumpable {
 
     private static final String TAG = NavigationModeController.class.getSimpleName();
     private static final boolean DEBUG = true;
+    private static final String HIDE_HINT_SETTING = "navigation_bar_hint";
+    private static final String HIDE_HINT_OVERLAY = "org.cloyuri.navbar.hidehint";
 
     public interface ModeChangedListener {
         void onNavigationModeChanged(int mode);
@@ -118,6 +123,14 @@ public class NavigationModeController implements Dumpable {
         overlayFilter.addDataSchemeSpecificPart("android", PatternMatcher.PATTERN_LITERAL);
         mContext.registerReceiverAsUser(mReceiver, UserHandle.ALL, overlayFilter, null, null);
 
+        mContext.getContentResolver().registerContentObserver(Secure.getUriFor(HIDE_HINT_SETTING),
+                false, new ContentObserver(null) {
+                    @Override
+                    public void onChange(boolean selfChange) {
+                        mainExecutor.execute(NavigationModeController.this::updateNavigationHint);
+                    }
+                }, UserHandle.USER_ALL);
+
         configurationController.addCallback(new ConfigurationController.ConfigurationListener() {
             @Override
             public void onThemeChanged() {
@@ -131,9 +144,33 @@ public class NavigationModeController implements Dumpable {
         updateCurrentInteractionMode(false /* notify */);
     }
 
+    private void updateNavigationHint() {
+        final Context userContext = mCurrentUserContext;
+        mUiBgExecutor.execute(() -> applyNavigationHint(userContext));
+    }
+
+    // An overlay change triggers another mode update. Never write an unchanged state.
+    private synchronized void applyNavigationHint(Context userContext) {
+        final int user = userContext.getUserId();
+        if (mOverlayManager == null || mUserTracker.getUserId() != user) return;
+        try {
+            final boolean hide = getCurrentInteractionMode(userContext) == NAV_BAR_MODE_GESTURAL
+                    && Secure.getIntForUser(userContext.getContentResolver(),
+                            HIDE_HINT_SETTING, 0, user) != 0;
+            final OverlayInfo overlay = mOverlayManager.getOverlayInfo(HIDE_HINT_OVERLAY, user);
+            if (overlay != null && overlay.isEnabled() != hide
+                    && mOverlayManager.setEnabled(HIDE_HINT_OVERLAY, hide, user) && hide) {
+                mOverlayManager.setHighestPriority(HIDE_HINT_OVERLAY, user);
+            }
+        } catch (RemoteException | IllegalArgumentException | SecurityException e) {
+            Log.w(TAG, "Unable to change navigation hint for user " + user, e);
+        }
+    }
+
     public void updateCurrentInteractionMode(boolean notify) {
         Trace.beginSection("NMC#updateCurrentInteractionMode");
         mCurrentUserContext = getCurrentUserContext();
+        updateNavigationHint();
         int mode = getCurrentInteractionMode(mCurrentUserContext);
         mUiBgExecutor.execute(() ->
             Settings.Secure.putString(mCurrentUserContext.getContentResolver(),

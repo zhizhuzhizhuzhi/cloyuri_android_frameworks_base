@@ -23,24 +23,31 @@ import android.app.ExitTransitionCoordinator.ExitTransitionCallbacks
 import android.app.PendingIntent
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentProvider
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.PersistableBundle
 import android.os.UserHandle
+import android.provider.MediaStore
 import android.util.Log
 import android.util.Pair
 import android.view.Window
+import android.widget.Toast
 import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.internal.app.ChooserActivity
 import com.android.systemui.clipboardoverlay.ClipboardListener.EXTRA_SUPPRESS_OVERLAY
 import com.android.systemui.dagger.qualifiers.Application
+import com.android.systemui.dagger.qualifiers.Background
+import com.android.systemui.res.R
 import com.android.systemui.user.data.repository.UserRepository
 import com.android.systemui.user.utils.UserScopedService
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.withContext
 
 class ActionExecutor
 @AssistedInject
@@ -49,7 +56,8 @@ constructor(
     private val intentExecutor: ActionIntentExecutor,
     private val userRepository: UserRepository,
     private val clipboardManager: UserScopedService<ClipboardManager>,
-    @Application private val applicationScope: CoroutineScope,
+    @param:Application private val applicationScope: CoroutineScope,
+    @param:Background private val backgroundDispatcher: CoroutineDispatcher,
     @Assisted val window: Window,
     @Assisted val viewProxy: ScreenshotShelfViewProxy,
     @Assisted val finishDismiss: () -> Unit,
@@ -87,6 +95,37 @@ constructor(
             viewProxy.requestDismissal(null)
         } catch (e: PendingIntent.CanceledException) {
             Log.e(TAG, "Intent cancelled", e)
+        }
+    }
+
+    fun deleteScreenshot(uri: Uri, user: UserHandle) {
+        // ImageExporter may include a profile ID. Never accept a collection, a different
+        // profile, or a URI carrying provider-specific arguments.
+        val owner = user.identifier
+        if (owner < 0 || ContentProvider.getUserIdFromUri(uri, owner) != owner) return
+        val item = ContentProvider.getUriWithoutUserId(uri)
+        val id = item.lastPathSegment?.toLongOrNull() ?: return
+        if (id <= 0 || item != Uri.withAppendedPath(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                id.toString(),
+            )
+        ) return
+
+        viewProxy.requestDismissal(null)
+        applicationScope.launch {
+            val deleted = withContext(backgroundDispatcher) {
+                try {
+                    val ownedUri = ContentProvider.maybeAddUserId(item, owner)
+                    context.contentResolver.delete(ownedUri, null, null) == 1
+                } catch (e: RuntimeException) {
+                    Log.w(TAG, "Could not delete screenshot", e)
+                    false
+                }
+            }
+            if (!deleted) {
+                Toast.makeText(context, R.string.cloyuri_screenshot_delete_failed, Toast.LENGTH_SHORT)
+                    .show()
+            }
         }
     }
 

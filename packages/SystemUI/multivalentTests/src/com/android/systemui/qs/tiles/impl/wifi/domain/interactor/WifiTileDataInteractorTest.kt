@@ -134,6 +134,15 @@ class WifiTileDataInteractorTest(flags: FlagsParameterization) : SysuiTestCase()
         }
 
     @Test
+    fun tileData_enabledWithoutNetwork_stillShowsOn() =
+        kosmos.runTest {
+            val tileData by collectLastValue(underTest.tileData())
+
+            wifiRepository.setIsWifiEnabled(true)
+            assertThat(tileData).isInstanceOf(WifiTileModel.Active::class.java)
+        }
+
+    @Test
     fun tileData_wifiDisabled_showsOffState() =
         kosmos.runTest {
             val tileData by collectLastValue(underTest.tileData())

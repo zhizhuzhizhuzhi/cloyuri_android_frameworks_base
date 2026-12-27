@@ -275,6 +275,7 @@ public class DisplayPolicy {
      * Let remote insets controller control system bars when appropriate.
      */
     private boolean mAllowsSystemBarRemoteInsetsController;
+    private volatile boolean mImeTouchBoostEnabled;
 
     @Nullable
     StatusBarManagerInternal getStatusBarManagerInternal() {
@@ -674,11 +675,30 @@ public class DisplayPolicy {
                     return rotation != null ? rotation.getOrientationListener() : null;
                 }
 
+                private boolean isImeTouch() {
+                    synchronized (mLock) {
+                        final WindowState ime = mDisplayContent.getImeWindow();
+                        if (ime == null || !ime.isVisible()) return false;
+                        final Region touchable = Region.obtain();
+                        try {
+                            ime.getTouchableRegion(touchable);
+                            return mSystemGestures.currentGestureStartedInRegion(touchable);
+                        } finally {
+                            touchable.recycle();
+                        }
+                    }
+                }
+
                 @Override
                 public void onDown() {
                     final WindowOrientationListener listener = getOrientationListener();
                     if (listener != null) {
                         listener.onTouchStart();
+                    }
+                    if (mImeTouchBoostEnabled && mService.mPowerManagerInternal != null
+                            && isImeTouch()) {
+                        // Zero delegates the interaction duration to the board power HAL.
+                        mService.mPowerManagerInternal.setPowerBoost(Boost.INTERACTION, 0);
                     }
                 }
 
@@ -2176,6 +2196,7 @@ public class DisplayPolicy {
     public void onConfigurationChanged() {
         final Resources res = getCurrentUserResources();
         mNavBarOpacityMode = res.getInteger(R.integer.config_navBarOpacityMode);
+        mImeTouchBoostEnabled = res.getBoolean(R.bool.config_enableImeTouchBoost);
         mLeftGestureInset = mGestureNavigationSettingsObserver.getLeftSensitivity(res);
         mRightGestureInset = mGestureNavigationSettingsObserver.getRightSensitivity(res);
         mNavigationBarAlwaysShowOnSideGesture =

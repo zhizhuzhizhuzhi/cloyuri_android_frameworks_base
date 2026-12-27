@@ -102,6 +102,7 @@ public class CentralSurfacesCommandQueueCallbacksTest extends SysuiTestCase {
     @Mock private Vibrator mVibrator;
     @Mock private StatusBarHideIconsForBouncerManager mStatusBarHideIconsForBouncerManager;
     @Mock private Lazy<CameraLauncher> mCameraLauncherLazy;
+    @Mock private Lazy<PowerButtonFlashlight> mPowerButtonFlashlight;
     @Mock private UserTracker mUserTracker;
     @Mock private QSHost mQSHost;
     @Mock private ActivityStarter mActivityStarter;
@@ -143,6 +144,7 @@ public class CentralSurfacesCommandQueueCallbacksTest extends SysuiTestCase {
                 Optional.of(mVibrator),
                 DEFAULT_DISPLAY,
                 mCameraLauncherLazy,
+                mPowerButtonFlashlight,
                 mUserTracker,
                 mQSHost,
                 mActivityStarter,

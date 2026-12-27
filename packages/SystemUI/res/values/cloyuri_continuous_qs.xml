@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cloyuri_qs_media_level">Media volume</string>
+    <string name="cloyuri_qs_not_playing">Not playing</string>
+    <string name="cloyuri_qs_open_music">Open music app</string>
+    <string name="cloyuri_qs_no_music_app">No music app found</string>
+    <string name="cloyuri_qs_music">Music</string>
+</resources>

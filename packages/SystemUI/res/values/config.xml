@@ -234,6 +234,9 @@
     <!-- Doze: quick pickup duration to stay in AOD until the next gesture is triggered -->
     <integer name="doze_quick_pickup_aod_duration">5000</integer>
 
+    <!-- Optional normalized brightness floor for notification pulses. Negative disables it. -->
+    <item name="doze_notification_pulse_brightness" format="float" type="dimen">-1.0</item>
+
     <!-- Type of a sensor that provides a low-power estimate of the desired display
          brightness, suitable to listen to while the device is asleep (e.g. during
          always-on display) -->
@@ -416,6 +419,9 @@
 
     <!-- Whether to show activity indicators in the status bar -->
     <bool name="config_showActivity">true</bool>
+
+    <!-- Whether status icons include the negotiated Wi-Fi or tethering generation. -->
+    <bool name="config_show_wifi_standard">true</bool>
 
     <!-- Whether to show the opportunistic satellite icon. When true, an icon will show to indicate
          satellite capabilities when all other connections are out of service. -->

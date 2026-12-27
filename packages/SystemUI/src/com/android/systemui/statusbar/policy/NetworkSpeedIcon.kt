@@ -23,7 +23,6 @@ import com.android.systemui.statusbar.pipeline.shared.ui.binder.ModernStatusBarV
 import com.android.systemui.statusbar.pipeline.shared.ui.binder.ModernStatusBarViewVisibilityHelper
 import com.android.systemui.statusbar.pipeline.shared.ui.view.ModernStatusBarView
 import javax.inject.Inject
-import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -115,22 +114,27 @@ class NetworkSpeedIcon(val text: Flow<String>) : BindableIcon {
             context: Context,
             settings: SecureSettingsRepository,
         ): Flow<String> {
-            val samples = callbackFlow {
-                val sampler = NetworkSpeedSampler.get(context)
-                val listener = NetworkSpeedSampler.Listener { label, speed ->
-                    trySend(label to speed)
-                }
-                sampler.addListener(listener)
-                awaitClose { sampler.removeListener(listener) }
-            }.flowOn(Dispatchers.Main.immediate)
+            // A visibility change starts a fresh measurement, not a re-filter of
+            // the last rate produced while the icon was hidden.
             return combine(
-                samples,
                 settings.boolSetting(HIDE_WHEN_IDLE),
                 settings.intSetting(HIDE_THRESHOLD, DEFAULT_THRESHOLD),
-            ) { (label, speed), hideWhenIdle, setting ->
-                val threshold = setting.coerceIn(DEFAULT_THRESHOLD, MAX_THRESHOLD) *
-                    NetworkSpeedSampler.BYTES_PER_KILOBYTE
-                if (hideWhenIdle && speed < threshold) "" else label
+            ) { hideWhenIdle, setting ->
+                if (hideWhenIdle) {
+                    setting.coerceIn(DEFAULT_THRESHOLD, MAX_THRESHOLD) *
+                        NetworkSpeedSampler.BYTES_PER_KILOBYTE
+                } else {
+                    0
+                }
+            }.distinctUntilChanged().flatMapLatest { threshold ->
+                callbackFlow<String> {
+                    val sampler = NetworkSpeedSampler.get(context)
+                    val listener = NetworkSpeedSampler.Listener { label, speed ->
+                        trySend(if (speed < threshold) "" else label)
+                    }
+                    sampler.addListener(listener)
+                    awaitClose { sampler.removeListener(listener) }
+                }.flowOn(Dispatchers.Main.immediate)
             }
         }
     }
@@ -142,12 +146,9 @@ class NetworkSpeedTextView(context: Context) : TextView(context) {
         gravity = Gravity.CENTER
         includeFontPadding = false
         maxLines = 2
-        setTextSize(TypedValue.COMPLEX_UNIT_DIP, 9f)
+        setTextSize(TypedValue.COMPLEX_UNIT_DIP, 8f)
         setTypeface(Typeface.DEFAULT, Typeface.BOLD)
         fontFeatureSettings = "tnum"
-        val density = resources.displayMetrics.density
-        val padding = (2 * density).roundToInt()
-        setPaddingRelative(padding, 0, padding, 0)
-        width = (36 * density).roundToInt()
+        width = resources.getDimensionPixelSize(R.dimen.status_bar_icon_size)
     }
 }

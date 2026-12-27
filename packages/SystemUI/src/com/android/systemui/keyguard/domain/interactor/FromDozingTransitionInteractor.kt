@@ -42,7 +42,9 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 @SysUISingleton
 class FromDozingTransitionInteractor
@@ -92,23 +94,22 @@ constructor(
             return
         }
 
-        // This is separate from `listenForDozingToAny` because any delay on wake and unlock will
-        // cause a noticeable issue with animations
+        if (SceneContainerFlag.isEnabled) return
+
+        // Either event can arrive first. A biometric dismissal after STARTING_TO_WAKE
+        // must reach GONE before the debounced wake path chooses LOCKSCREEN.
         scope.launch {
-            powerInteractor.isAwakeForAnimations
+            combine(powerInteractor.isAwakeForAnimations, keyguardInteractor.biometricUnlockState) {
+                    awake, unlock ->
+                    awake && isWakeAndDismiss(unlock.mode)
+                }
+                .distinctUntilChanged()
                 .filterRelevantKeyguardStateAnd { it }
                 .collect {
-                    val biometricUnlockState = keyguardInteractor.biometricUnlockState.value
-                    if (isWakeAndDismiss(biometricUnlockState.mode)) {
-                        if (SceneContainerFlag.isEnabled) {
-                            // TODO(b/360368320): Adapt for scene framework
-                        } else {
-                            startTransitionTo(
-                                KeyguardState.GONE,
-                                ownerReason = "biometric wake and unlock",
-                            )
-                        }
-                    }
+                    startTransitionTo(
+                        KeyguardState.GONE,
+                        ownerReason = "biometric wake and unlock",
+                    )
                 }
         }
     }
@@ -162,9 +163,9 @@ constructor(
                     val biometricUnlockState = keyguardInteractor.biometricUnlockState.value
 
                     // Do not transition to LOCKSCREEN if we are waking and dismissing.
-                    // That transition is handled by listenForWakeFromDozing.
+                    // listenForDozingToGoneViaBiometrics owns the legacy transition.
                     if (
-                        Flags.wakefulnessForAnimations() &&
+                        (Flags.wakefulnessForAnimations() || !SceneContainerFlag.isEnabled) &&
                             isWakeAndDismiss(biometricUnlockState.mode)
                     ) {
                         return@collect

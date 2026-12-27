@@ -24,7 +24,6 @@ package com.android.systemui.statusbar.pipeline.mobile.domain.interactor
 import android.content.Context
 import android.telephony.ims.stub.ImsRegistrationImplBase.REGISTRATION_TECH_CROSS_SIM
 import android.telephony.ims.stub.ImsRegistrationImplBase.REGISTRATION_TECH_IWLAN
-import android.telephony.TelephonyDisplayInfo
 import android.telephony.TelephonyManager
 import com.android.settingslib.SignalIcon.MobileIconGroup
 import com.android.settingslib.graph.SignalDrawable
@@ -525,32 +524,13 @@ class MobileIconInteractorImpl(
             customizationInfo.fiveGServiceState.iconGroup
         } else {
             when (resolvedNetworkType) {
-                is DefaultNetworkType ->
+                // Keep the carrier's display override when QTI has no radio icon of its own.
+                is DefaultNetworkType, is OverrideNetworkType ->
                     mapping[resolvedNetworkType.lookupKey]
-                is OverrideNetworkType ->
-                    mapping[getLookupKey(resolvedNetworkType, customizationInfo)]
                 else ->
                     mapping[MobileMappings.toIconKey(customizationInfo.voiceNetworkType)]
             }
         }
-    }
-
-    private fun getLookupKey(resolvedNetworkType: ResolvedNetworkType,
-                             customizationInfo: MobileIconCustomizationMode): String {
-        return if (isNsa(resolvedNetworkType.networkType)) {
-            if (customizationInfo.originNetworkType  == TelephonyManager.NETWORK_TYPE_UNKNOWN) {
-                MobileMappings.toIconKey(customizationInfo.voiceNetworkType)
-            }else {
-                MobileMappings.toIconKey(customizationInfo.originNetworkType)
-            }
-        }else {
-            resolvedNetworkType.lookupKey
-        }
-    }
-
-    private fun isNsa(networkType: Int): Boolean {
-        return networkType == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_NSA_MMWAVE
-                || networkType == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_NSA
     }
 
     override val isEmergencyOnly: StateFlow<Boolean> = connectionRepository.isEmergencyOnly

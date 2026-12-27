@@ -1,51 +1,52 @@
 /*
  * Copyright (C) 2016 The ParanoidAndroid Project
  * SPDX-License-Identifier: Apache-2.0
- * HNAAP adaptation of PocketService and PocketLock for SystemUI.
+ * Pocket lock UI for devices with a motion service.
  */
 package com.android.systemui.doze;
 
 import android.content.*;
-import android.hardware.*;
 import android.os.*;
 import android.view.*;
 import android.provider.Settings;
 import com.android.systemui.statusbar.policy.KeyguardStateController;
 import com.android.systemui.res.R;
 
-public final class HonorPocketController implements KeyguardStateController.Callback,
-        SensorEventListener {
-    static HonorPocketController instance;
+public final class PocketMotionController implements KeyguardStateController.Callback {
+    // Messenger protocol shared with device motion services.
+    private static final int MSG_REGISTER = 1;
+    private static final int MSG_PICKUP = 1;
+    private static final int MSG_COVERED = 19;
+    static PocketMotionController instance;
     public static void start(Context context, KeyguardStateController keyguard) {
-        if (android.os.SystemProperties.getBoolean("ro.cloyuri.compat.pocket_mode", false) && instance == null) {
-            instance = new HonorPocketController(context.getApplicationContext(), keyguard);
+        if (instance == null && motionService(context) != null) {
+            instance = new PocketMotionController(context.getApplicationContext(), keyguard);
             instance.update();
         }
     }
+    private static ComponentName motionService(Context context) {
+        return ComponentName.unflattenFromString(context.getString(
+                com.android.internal.R.string.config_cloyuriPocketMotionService));
+    }
+
     private final Context context;
     private final KeyguardStateController keyguard;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final PowerManager power;
     private final WindowManager windows;
-    private final SensorManager sensors;
-    private final Sensor proximity, light;
     private View lock;
-    private boolean enabled, listening, dismissed;
-    private Boolean vendor, near, dark;
+    private boolean enabled, dismissed;
+    private Boolean motionCovered;
     private Runnable pickup;
     private ServiceConnection connection;
     private Object session;
     private Messenger receiver;
-    private final Runnable fallback = this::listenFallback;
 
-    private HonorPocketController(Context c, KeyguardStateController k) {
+    private PocketMotionController(Context c, KeyguardStateController k) {
         context = c;
         keyguard = k;
         windows = c.getSystemService(WindowManager.class);
         power = c.getSystemService(PowerManager.class);
-        sensors = c.getSystemService(SensorManager.class);
-        proximity = sensors.getDefaultSensor(Sensor.TYPE_PROXIMITY);
-        light = sensors.getDefaultSensor(Sensor.TYPE_LIGHT);
         k.addCallback(this);
         IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_ON);
         f.addAction(Intent.ACTION_SCREEN_OFF);
@@ -68,27 +69,17 @@ public final class HonorPocketController implements KeyguardStateController.Call
     void setPickup(Runnable r) { pickup = r; update(); }
     void clearPickup(Runnable r) { if (pickup == r) setPickup(null); }
 
-    boolean covered() {
-        if (Boolean.TRUE.equals(near)) return true;
-        return Boolean.TRUE.equals(vendor);
-    }
-    private boolean inPocket() {
-        if (vendor != null) return vendor;
-        return Boolean.TRUE.equals(near) && !Boolean.FALSE.equals(dark);
-    }
+    boolean covered() { return Boolean.TRUE.equals(motionCovered); }
     private void update() {
         enabled = Settings.Secure.getIntForUser(context.getContentResolver(),
                 "pocket_judge", 1, UserHandle.USER_CURRENT) != 0;
         boolean locked = keyguard.isShowing() && !keyguard.isOccluded()
                 && !keyguard.isKeyguardGoingAway() && !keyguard.isPrimaryBouncerShowing();
-        if (pickup != null || (enabled && (locked || !power.isInteractive()))) {
-            connect();
-        } else {
-            disconnect();
-            dismissed = false;
-        }
-        if (!inPocket()) dismissed = false;
-        if (enabled && locked && power.isInteractive() && inPocket() && !dismissed) show();
+        // Keep the sensor active while a pickup gesture is armed.
+        if (pickup != null || (enabled && locked)) connect();
+        else disconnect();
+        if (!covered()) dismissed = false;
+        if (enabled && locked && power.isInteractive() && covered() && !dismissed) show();
         else hide();
     }
     private void show() {
@@ -114,40 +105,19 @@ public final class HonorPocketController implements KeyguardStateController.Call
         try {
             windows.addView(v, lp);
             lock = v;
+            android.util.Log.i("PocketMotion", "PocketLock shown");
         } catch (RuntimeException e) {
-            android.util.Log.w("HonorPocket", "Cannot display PocketLock", e);
+            android.util.Log.w("PocketMotion", "Cannot display PocketLock", e);
         }
     }
     private void hide() {
         if (lock == null) return;
         windows.removeViewImmediate(lock);
         lock = null;
-    }
-    private void listenFallback() {
-        if (listening || vendor != null || proximity == null) return;
-        listening = sensors.registerListener(this, proximity, SensorManager.SENSOR_DELAY_NORMAL, handler);
-        if (listening && light != null) sensors.registerListener(this, light,
-                SensorManager.SENSOR_DELAY_NORMAL, handler);
-    }
-    private void stopFallback() {
-        handler.removeCallbacks(fallback);
-        if (listening) sensors.unregisterListener(this);
-        listening = false;
-        near = dark = null;
-    }
-    @Override public void onAccuracyChanged(Sensor s, int accuracy) {}
-    @Override public void onSensorChanged(SensorEvent e) {
-        if (!listening || vendor != null || e.values.length == 0) return;
-        float value = e.values[0];
-        if (!Float.isFinite(value) || value < 0) return;
-        if (e.sensor == proximity) near = value < Math.min(5f, proximity.getMaximumRange());
-        if (e.sensor == light) dark = value <= 3f;
-        update();
+        android.util.Log.i("PocketMotion", "PocketLock hidden");
     }
     private void connect() {
         if (connection != null) return;
-        handler.removeCallbacks(fallback);
-        handler.postDelayed(fallback, 1000);
         connection = new ServiceConnection() {
             @Override public void onServiceConnected(ComponentName name, IBinder binder) {
                 if (connection != this) return;
@@ -155,46 +125,47 @@ public final class HonorPocketController implements KeyguardStateController.Call
                 session = token;
                 receiver = new Messenger(new Handler(handler.getLooper(), msg -> {
                     if (session != token) return true;
-                    if (msg.what == 19 && (msg.arg1 == 0 || msg.arg1 == 1)) {
-                        vendor = msg.arg1 == 1;
-                        stopFallback();
-                        android.util.Log.d("HonorTilt", "headDownAls=" + msg.arg1);
+                    if (msg.what == MSG_COVERED && (msg.arg1 == 0 || msg.arg1 == 1)) {
+                        motionCovered = msg.arg1 == 1;
+                        android.util.Log.i("PocketMotion", "covered=" + motionCovered);
                         update();
-                    } else if (msg.what == 1 && pickup != null && !covered()) {
+                    } else if (msg.what == MSG_PICKUP && pickup != null && !covered()) {
                         pickup.run();
                     }
                     return true;
                 }));
-                Message request = Message.obtain(null, 1);
+                Message request = Message.obtain(null, MSG_REGISTER);
                 request.replyTo = receiver;
                 try { new Messenger(binder).send(request); }
-                catch (RemoteException e) { android.util.Log.w("HonorPocket", "Bind failed", e); }
+                catch (RemoteException e) { android.util.Log.w("PocketMotion", "Bind failed", e); }
                 finally { request.recycle(); }
             }
             @Override public void onServiceDisconnected(ComponentName name) {
                 if (connection != this) return;
                 session = null;
-                vendor = null;
-                hide();
-                listenFallback();
+                motionCovered = null;
+                update();
             }
         };
-        Intent intent = new Intent().setClassName("org.cloyuri.honor.motion",
-                "org.cloyuri.honor.motion.MotionService");
+        ComponentName service = motionService(context);
+        if (service == null) {
+            connection = null;
+            return;
+        }
+        Intent intent = new Intent().setComponent(service);
         try {
             if (!context.bindServiceAsUser(intent, connection, Context.BIND_AUTO_CREATE,
                     UserHandle.SYSTEM)) connection = null;
         } catch (SecurityException e) {
             connection = null;
-            android.util.Log.w("HonorPocket", "Service unavailable", e);
+            android.util.Log.w("PocketMotion", "Service unavailable", e);
         }
     }
     private void disconnect() {
-        stopFallback();
         if (connection != null) context.unbindService(connection);
         connection = null;
         session = receiver = null;
-        vendor = null;
+        motionCovered = null;
     }
-    boolean clear() { return Boolean.FALSE.equals(vendor) || Boolean.FALSE.equals(near); }
+    boolean clear() { return Boolean.FALSE.equals(motionCovered); }
 }

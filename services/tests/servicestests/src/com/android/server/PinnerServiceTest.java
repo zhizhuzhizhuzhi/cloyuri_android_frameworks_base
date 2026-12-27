@@ -114,6 +114,8 @@ public class PinnerServiceTest {
         TestableResources resources = mContext.getOrCreateTestableResources();
         resources.addOverride(
                 com.android.internal.R.array.config_defaultPinnerServiceFiles, new String[0]);
+        resources.addOverride(
+                com.android.internal.R.array.config_cloyuriDevicePinnerFiles, new String[0]);
         resources.addOverride(com.android.internal.R.bool.config_pinnerCameraApp, false);
         resources.addOverride(com.android.internal.R.integer.config_pinnerHomePinBytes, 0);
         resources.addOverride(com.android.internal.R.bool.config_pinnerAssistantApp, false);

@@ -16,6 +16,8 @@
 
 package com.android.server.vibrator;
 
+import com.android.server.cloyuri.DeviceHardware;
+
 import static android.os.Trace.TRACE_TAG_VIBRATOR;
 import static android.os.VibrationEffect.effectIdToString;
 import static android.os.VibrationEffect.effectStrengthToString;
@@ -118,6 +120,7 @@ class VintfHalVibrator {
         private final Object mLock = new Object();
         private final int mVibratorId;
         private final VintfSupplier<IVibrator> mHalSupplier;
+        private final DeviceHardware.Haptics mDeviceHaptics;
         private final Handler mHandler;
         private final HalNativeHandler mNativeHandler;
 
@@ -137,6 +140,7 @@ class VintfHalVibrator {
                 HalNativeHandler nativeHandler) {
             mVibratorId = vibratorId;
             mHalSupplier = supplier;
+            mDeviceHaptics = DeviceHardware.get().createHaptics(supplier);
             mHandler = handler;
             mNativeHandler = nativeHandler;
             mVibratorInfo = new VibratorInfo.Builder(vibratorId).build();
@@ -173,6 +177,7 @@ class VintfHalVibrator {
                 VibratorInfo info = loadVibratorInfo(mVibratorId);
                 synchronized (mLock) {
                     mVibratorInfo = info;
+                    if (mDeviceHaptics != null) mDeviceHaptics.connect();
                 }
             } finally {
                 Trace.traceEnd(TRACE_TAG_VIBRATOR);
@@ -469,11 +474,42 @@ class VintfHalVibrator {
             }
         }
 
+        private final class DeviceEffectCallback extends android.hardware.vibrator.IVibratorCallback.Stub {
+            private final long mVibrationId;
+            private final long mStepId;
+            DeviceEffectCallback(long id, long step) {
+                mVibrationId = id;
+                mStepId = step;
+            }
+
+            @Override
+            public void onComplete() {
+                mCallbacks.onVibrationStepComplete(mVibratorId, mVibrationId, mStepId);
+            }
+
+            @Override
+            public int getInterfaceVersion() { return VERSION; }
+
+            @Override
+            public String getInterfaceHash() { return HASH; }
+        }
+
+        long playDeviceEffect(String type, long vibrationId, long stepId) {
+            synchronized (mLock) {
+                if (mDeviceHaptics == null) return 0;
+                long duration = mDeviceHaptics.play(type,
+                        new DeviceEffectCallback(vibrationId, stepId).asBinder());
+                if (duration > 0) updateStateAndNotifyListenersLocked(State.VIBRATING);
+                return duration;
+            }
+        }
+
         @Override
         public boolean off() {
             Trace.traceBegin(TRACE_TAG_VIBRATOR, "HalVibrator.off");
             try {
                 synchronized (mLock) {
+                    if (mDeviceHaptics != null) mDeviceHaptics.stop();
                     boolean result = VintfUtils.runNoThrow(mHalSupplier,
                             IVibrator::off, e -> logError("Error turning off vibrator", e));
                     updateStateAndNotifyListenersLocked(State.IDLE);

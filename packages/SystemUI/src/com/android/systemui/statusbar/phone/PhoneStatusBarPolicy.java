@@ -774,6 +774,9 @@ public class PhoneStatusBarPolicy
 
 // QTI_BEGIN: 2020-04-22: WLAN: wifi: refactor Wi-Fi generation UI enhancements
     private void updateHotspotIcon(int standard) {
+        if (!mResources.getBoolean(R.bool.config_show_wifi_standard)) {
+            standard = ScanResult.WIFI_STANDARD_UNKNOWN;
+        }
         if (standard == ScanResult.WIFI_STANDARD_11AX) {
 // QTI_END: 2020-04-22: WLAN: wifi: refactor Wi-Fi generation UI enhancements
             mIconController.setIcon(mSlotHotspot, R.drawable.stat_sys_wifi_6_hotspot,

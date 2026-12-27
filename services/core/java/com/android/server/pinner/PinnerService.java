@@ -87,7 +87,9 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -96,8 +98,8 @@ import sun.misc.Unsafe;
 
 /**
  * <p>PinnerService pins important files for key processes in memory.</p>
- * <p>Files to pin are specified in the config_defaultPinnerServiceFiles
- * overlay.</p>
+ * <p>Boards may add hardware files to the system pin list using
+ * config_cloyuriDevicePinnerFiles.</p>
  * <p>Pin the default camera application if specified in config_pinnerCameraApp.</p>
  * <p>(Optional) Pin experimental carveout regions based on DeviceConfig flags.</p>
  */
@@ -373,9 +375,12 @@ public final class PinnerService extends SystemService {
      * Handler for on start pinning message
      */
     private void handlePinOnStart() {
-        // Files to pin come from the overlay and can be specified per-device config
-        String[] filesToPin = mContext.getResources().getStringArray(
-                com.android.internal.R.array.config_defaultPinnerServiceFiles);
+        // Keep system files first in quota order and pin each path only once.
+        LinkedHashSet<String> filesToPin = new LinkedHashSet<>();
+        Collections.addAll(filesToPin, mContext.getResources().getStringArray(
+                com.android.internal.R.array.config_defaultPinnerServiceFiles));
+        Collections.addAll(filesToPin, mContext.getResources().getStringArray(
+                com.android.internal.R.array.config_cloyuriDevicePinnerFiles));
         // Continue trying to pin each file even if we fail to pin some of them
         for (String fileToPin : filesToPin) {
             pinFile(fileToPin, Integer.MAX_VALUE, /*appInfo=*/null, /*groupName=*/SYSTEM_GROUP_NAME,

@@ -902,6 +902,8 @@ android_app {
 java_library {
     name: "RoboTestLibraries",
     static_libs: [
+        // SystemUI loads this shared library from the system class path on device.
+        "extphonelib",
         "androidx.test.uiautomator_uiautomator",
         "androidx.core_core-animation-testing",
         "androidx.test.ext.junit",

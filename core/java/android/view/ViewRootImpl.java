@@ -11549,7 +11549,7 @@ public final class ViewRootImpl implements ViewParent,
             Trace.traceBegin(TRACE_TAG_VIEW, mTag);
             try {
                 mConsumeBatchedInputScheduled = false;
-                if (doConsumeBatchedInput(frameData.getFrameTimeNanos())) {
+                if (doConsumeBatchedInput(mChoreographer.getBatchedInputTimeNanos(frameData))) {
                     // If we consumed a batch here, we want to go ahead and schedule the
                     // consumption of batched input events on the next frame. Otherwise, we would
                     // wait until we have more input events pending and might get starved by other

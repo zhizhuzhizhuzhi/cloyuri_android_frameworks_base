@@ -28,6 +28,8 @@ import static org.mockito.Mockito.when;
 
 import android.app.Dialog;
 import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.media.MediaRouter;
 import android.media.MediaRouter.RouteInfo;
 import android.media.projection.MediaProjectionInfo;
@@ -35,6 +37,7 @@ import android.media.projection.StopReason;
 import android.os.Handler;
 import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
+import android.provider.Settings;
 import android.service.quicksettings.Tile;
 import android.testing.TestableLooper;
 import android.view.View;
@@ -86,6 +89,8 @@ public class CastTileTest extends SysuiTestCase {
     @Mock
     private CastController mController;
     @Mock
+    private PackageManager mPackageManager;
+    @Mock
     private ActivityStarter mActivityStarter;
     @Mock
     private KeyguardStateController mKeyguard;
@@ -124,6 +129,7 @@ public class CastTileTest extends SysuiTestCase {
         mTestableLooper = TestableLooper.get(this);
 
         when(mHost.getContext()).thenReturn(mContext);
+        mContext.setMockPackageManager(mPackageManager);
     }
 
     @After
@@ -286,6 +292,50 @@ public class CastTileTest extends SysuiTestCase {
         assertEquals(Tile.STATE_INACTIVE, mCastTile.getState().state);
     }
     // -------------------------------------------------
+
+    @Test
+    @DisableFlags(com.android.systemui.Flags.FLAG_QS_CAST_TILE_SKIP_WIFI_CHECK)
+    public void wifiDisplay_idleWithoutDefaultNetwork_opensPairingScreen() {
+        enableWifiDisplay();
+        createAndStartTile();
+        assertEquals(Tile.STATE_INACTIVE, mCastTile.getState().state);
+        mCastTile.handleClick(null);
+        mTestableLooper.processAllMessages();
+        verifyCastSettingsOpened();
+    }
+
+    @Test
+    public void wifiDisplay_detailsWhenLocked_opensPairingScreenThroughKeyguard() {
+        enableWifiDisplay();
+        when(mKeyguard.isShowing()).thenReturn(true);
+        createAndStartTile();
+        assertTrue(mCastTile.getDetailsViewModel(ignored -> Assert.fail("Unexpected chooser")));
+        mTestableLooper.processAllMessages();
+        verifyCastSettingsOpened();
+    }
+
+    @Test
+    public void wifiDisplay_projectionActive_stillStopsProjection() {
+        enableWifiDisplay();
+        CastDevice device = createConnectedCastDevice();
+        when(mController.getCastDevices()).thenReturn(List.of(device));
+        createAndStartTile();
+        mCastTile.handleClick(null);
+        mTestableLooper.processAllMessages();
+        verify(mController).stopCasting(same(device), eq(StopReason.STOP_QS_TILE));
+    }
+
+    private void enableWifiDisplay() {
+        when(mPackageManager.hasSystemFeature(PackageManager.FEATURE_WIFI_DIRECT)).thenReturn(true);
+        mContext.getOrCreateTestableResources().addOverride(
+                com.android.internal.R.bool.config_enableWifiDisplay, true);
+    }
+
+    private void verifyCastSettingsOpened() {
+        ArgumentCaptor<Intent> intent = ArgumentCaptor.forClass(Intent.class);
+        verify(mActivityStarter).postStartActivityDismissingKeyguard(intent.capture(), eq(0));
+        assertEquals(Settings.ACTION_CAST_SETTINGS, intent.getValue().getAction());
+    }
 
     @Test
     public void testHandleClick_castDevicePresent() {

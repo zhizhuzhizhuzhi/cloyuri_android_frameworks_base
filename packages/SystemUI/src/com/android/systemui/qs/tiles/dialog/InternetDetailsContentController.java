@@ -940,8 +940,7 @@ public class InternetDetailsContentController implements AccessPointController.A
         if (isNsa(telephonyDisplayInfo)) {
             final FiveGServiceState fiveGState = getFiveGServiceState(subId);
             // RadioIconType includes NR and NB-IoT, so NB-IoT needs to be filtered out.
-            if (!fiveGState.isRadioIconTypeValid()
-                    || fiveGState.getRadioIconType() == RadioIconType.TYPE_LTE_NB_IOT) {
+            if (fiveGState.getRadioIconType() == RadioIconType.TYPE_LTE_NB_IOT) {
                 iconKey = toIconKey(telephonyDisplayInfo.getNetworkType());
             } else {
                 iconKey = getIconKey(telephonyDisplayInfo);

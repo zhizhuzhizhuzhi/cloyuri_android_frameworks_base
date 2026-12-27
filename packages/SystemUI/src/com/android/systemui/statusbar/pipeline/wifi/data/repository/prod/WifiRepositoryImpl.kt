@@ -488,9 +488,15 @@ constructor(
 
     override fun scanForWifi() {
         cancelOptimisticToggleTimeoutJobs()
+        try {
+            wifiManager.stopRestrictingAutoJoinToSubscriptionId()
+            wifiManager.startScan()
+        } catch (e: SecurityException) {
+            _wifiToggleState.value = WifiToggleState.Normal
+            inputLogger.log(TAG, LogLevel.WARNING, {}, { "Wi-Fi scan denied" })
+            return
+        }
         _wifiToggleState.value = WifiToggleState.Scanning
-        wifiManager.stopRestrictingAutoJoinToSubscriptionId()
-        wifiManager.startScan()
         scanForWifiTimeoutJob =
             scope.launch {
                 withTimeoutOrNull(WIFI_TOGGLE_OPTIMISTIC_SCANNING_TIMEOUT_MS) {
@@ -502,9 +508,22 @@ constructor(
             }
     }
 
-    override fun enableWifi() {
-        wifiManager.setWifiEnabled(true)
-        scanForWifi()
+    override fun disableWifi() = requestWifiState(false)
+
+    override fun enableWifi() = requestWifiState(true)
+
+    private fun requestWifiState(enabled: Boolean) {
+        cancelOptimisticToggleTimeoutJobs()
+        _wifiToggleState.value = WifiToggleState.Normal
+        // SystemUI uses the privileged platform switch. Policy can change after a tile click.
+        val accepted =
+            try {
+                wifiManager.setWifiEnabled(enabled)
+            } catch (e: SecurityException) {
+                inputLogger.log(TAG, LogLevel.WARNING, {}, { "Wi-Fi state change denied" })
+                return
+            }
+        if (accepted && enabled) scanForWifi()
     }
 
     private fun logOnWifiEntriesChanged(connectedEntry: WifiEntry?) {

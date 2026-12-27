@@ -1153,9 +1153,9 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
                     mBrightnessClamperController, mDisplayDeviceConfig.getAmbientHorizonShort(),
                     mDisplayDeviceConfig.getAmbientHorizonLong(), userLux, userNits, mFlags);
             if (mDisplayId == Display.DEFAULT_DISPLAY) {
-                if (android.os.SystemProperties.getBoolean("ro.cloyuri.compat.hd217_panel", false)) {
-                    mAutomaticBrightnessController.mHonorTracker = mBrightnessTracker;
-                }
+                mAutomaticBrightnessController.mFusionTracker = mBrightnessTracker;
+                mAutomaticBrightnessController.setLightPanel(mDisplayDeviceConfig,
+                        mDisplayBrightnessController::getCurrentBrightness);
                 mAutomaticBrightnessController.setDarkThemeCorrection(
                         mDisplayDeviceConfig.getDarkThemeBrightnessCorrection());
             }
@@ -1377,8 +1377,8 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
                 mPowerRequest, mIsEnabled, mIsInTransition);
         int state = displayState.state();
         if (mAutomaticBrightnessController != null && mDisplayId == Display.DEFAULT_DISPLAY
-                && android.os.SystemProperties.getBoolean("ro.cloyuri.compat.hd217_panel", false)) {
-            mAutomaticBrightnessController.honorDisplayNear(
+                && android.os.SystemProperties.getBoolean("ro.cloyuri.compat.light_fusion", false)) {
+            mAutomaticBrightnessController.fusionDisplayNear(
                     mDisplayPowerProximityStateController.isScreenOffBecauseOfProximity());
         }
 
@@ -2199,14 +2199,14 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
                 mBrightnessRangeController.getCurrentBrightnessMax());
     }
 
-    private final Runnable mHonorCheckRamp = new Runnable() {
+    private final Runnable mFusionCheckRamp = new Runnable() {
         @Override public void run() {
             if (mAutomaticBrightnessController == null || mPowerState == null || mStopped) return;
-            mAutomaticBrightnessController.honorProgress(mPowerState.getSdrScreenBrightness());
+            mAutomaticBrightnessController.fusionProgress(mPowerState.getSdrScreenBrightness());
             if (mScreenBrightnessRampAnimator.isAnimating()) mHandler.postDelayed(this, 32);
         }
     };
-    private float mHonorLastTarget = Float.NaN;
+    private float mFusionLastTarget = Float.NaN;
     private void animateScreenBrightness(float target, float sdrTarget, float rate) {
         animateScreenBrightness(target, sdrTarget, rate, /* ignoreAnimationLimits = */false);
     }
@@ -2219,17 +2219,27 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
         }
         float luxDelta = mAutomaticBrightnessController == null ? INVALID_LUX
                 : mAutomaticBrightnessController.getLuxDelta();
-        if (mAutomaticBrightnessController != null && mDisplayId == Display.DEFAULT_DISPLAY
-                && android.os.SystemProperties.getBoolean("ro.cloyuri.compat.hd217_panel", false) && mHonorLastTarget != sdrTarget) {
-            mHonorLastTarget = sdrTarget;
+        if (mDisplayId == Display.DEFAULT_DISPLAY
+                && android.os.SystemProperties.getBoolean("ro.cloyuri.compat.light_fusion", false)) {
             float from = mPowerState.getSdrScreenBrightness();
-            float seconds = mAutomaticBrightnessController.honorRamp(from, sdrTarget);
-            if (seconds > 0 && from < sdrTarget && target == sdrTarget && rate > 0) {
-                rate = Math.min(rate, (com.android.internal.display.BrightnessUtils.convertLinearToGamma(sdrTarget)
-                        - com.android.internal.display.BrightnessUtils.convertLinearToGamma(from)) / seconds);
+            // Never delay a limit, a manual override, or an HDR/SDR split.
+            boolean eligible = mAutomaticBrightnessController != null && rate > 0
+                    && target == sdrTarget && from > 0 && from <= 1
+                    && from == mPowerState.getScreenBrightness()
+                    && mPowerRequest.policy == DisplayPowerRequest.POLICY_BRIGHT
+                    && mAutomaticBrightnessController.fusionAutomaticTarget(sdrTarget);
+            if (!eligible || mFusionLastTarget != sdrTarget) {
+                mFusionLastTarget = eligible ? sdrTarget : Float.NaN;
+                mHandler.removeCallbacks(mFusionCheckRamp);
+                java.util.function.DoubleUnaryOperator step = null;
+                if (eligible && from != sdrTarget) {
+                    float seconds = mAutomaticBrightnessController.fusionRamp(from, sdrTarget);
+                    step = mAutomaticBrightnessController.fusionAnimation(
+                            from, sdrTarget, rate, mPowerRequest.policy, seconds > 0);
+                    if (from > sdrTarget) mHandler.postDelayed(mFusionCheckRamp, 32);
+                }
+                mScreenBrightnessRampAnimator.setFusionStep(step);
             }
-            mHandler.removeCallbacks(mHonorCheckRamp);
-            if (from > sdrTarget && sdrTarget > 0) mHandler.postDelayed(mHonorCheckRamp, 32);
         }
         if (mScreenBrightnessRampAnimator.animateTo(target, sdrTarget, rate,
                 ignoreAnimationLimits, luxDelta)) {

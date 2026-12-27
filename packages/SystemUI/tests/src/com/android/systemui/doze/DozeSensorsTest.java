@@ -474,6 +474,70 @@ public class DozeSensorsTest extends SysuiTestCase {
     }
 
     @Test
+    public void pickupHint_noLongPressSensor_honorsEnrollmentAodAndUserSetting() {
+        int user = ActivityManager.getCurrentUser();
+        when(mResources.getBoolean(com.android.systemui.res.R.bool.config_doze_pickup_shows_udfps))
+                .thenReturn(true);
+        when(mAmbientDisplayConfiguration.alwaysOnEnabled(user)).thenReturn(false);
+        when(mAmbientDisplayConfiguration.udfpsLongPressSensorType()).thenReturn("");
+        DozeSensors sensors = new TestableDozeSensors();
+        assertFalse(sensors.pickupUdfpsHintEnabled(user));
+        when(mAuthController.isUdfpsEnrolled(user)).thenReturn(true);
+        assertTrue(sensors.pickupUdfpsHintEnabled(user));
+        when(mAmbientDisplayConfiguration.alwaysOnEnabled(user)).thenReturn(true);
+        assertFalse(sensors.pickupUdfpsHintEnabled(user));
+        when(mAmbientDisplayConfiguration.alwaysOnEnabled(user)).thenReturn(false);
+        mFakeSettings.putIntForUser(
+                android.provider.Settings.Secure.SCREEN_OFF_UNLOCK_UDFPS_ENABLED, 0, user);
+        assertFalse(sensors.pickupUdfpsHintEnabled(user));
+    }
+
+    @Test
+    public void pickupHint_enabledWithLiftToWakeOff_respectsDozeAndUserChoice() {
+        int user = ActivityManager.getCurrentUser();
+        when(mResources.getBoolean(com.android.systemui.res.R.bool.config_doze_pickup_shows_udfps))
+                .thenReturn(true);
+        when(mAmbientDisplayConfiguration.alwaysOnEnabled(user)).thenReturn(false);
+        when(mAmbientDisplayConfiguration.udfpsLongPressSensorType()).thenReturn("");
+        when(mAuthController.isUdfpsEnrolled(user)).thenReturn(true);
+        mFakeSettings.putIntForUser(android.provider.Settings.Secure.DOZE_PICK_UP_GESTURE, 0, user);
+        DozeSensors sensors = new DozeSensors(mResources, mSensorManager, mDozeParameters,
+                mAmbientDisplayConfiguration, mWakeLock, mCallback, mProxCallback, mDozeLog,
+                mProximitySensor, mFakeSettings, mAuthController,
+                mDevicePostureController, mSelectedUserInteractor);
+        boolean found = false;
+        for (TriggerSensor sensor : sensors.mTriggerSensors) {
+            if (sensor.mPulseReason != DozeLog.REASON_SENSOR_PICKUP) continue;
+            found = true;
+            assertTrue(sensor.enabledBySetting());
+            when(mAmbientDisplayConfiguration.enabled(user)).thenReturn(false);
+            assertFalse(sensor.enabledBySetting());
+            when(mAmbientDisplayConfiguration.enabled(user)).thenReturn(true);
+            mFakeSettings.putIntForUser(
+                    android.provider.Settings.Secure.SCREEN_OFF_UNLOCK_UDFPS_ENABLED, 0, user);
+            assertFalse(sensor.enabledBySetting());
+            mFakeSettings.putIntForUser(
+                    android.provider.Settings.Secure.DOZE_PICK_UP_GESTURE, 1, user);
+            assertTrue(sensor.enabledBySetting());
+        }
+        assertTrue(found);
+    }
+
+    @Test
+    public void pickupHint_doesNotOverrideLongPressPolicy() {
+        int user = ActivityManager.getCurrentUser();
+        when(mResources.getBoolean(com.android.systemui.res.R.bool.config_doze_pickup_shows_udfps))
+                .thenReturn(true);
+        when(mAmbientDisplayConfiguration.alwaysOnEnabled(user)).thenReturn(false);
+        when(mAuthController.isUdfpsEnrolled(user)).thenReturn(true);
+        when(mAmbientDisplayConfiguration.udfpsLongPressSensorType()).thenReturn("test.udfps");
+        DozeSensors sensors = new TestableDozeSensors();
+        assertFalse(sensors.pickupUdfpsHintEnabled(user));
+        when(mAmbientDisplayConfiguration.screenOffUdfpsEnabled(user)).thenReturn(true);
+        assertTrue(sensors.pickupUdfpsHintEnabled(user));
+    }
+
+    @Test
     public void liftToWake_defaultSetting_configDefaultFalse() {
         // WHEN the default lift to wake gesture setting is false
         when(mResources.getBoolean(

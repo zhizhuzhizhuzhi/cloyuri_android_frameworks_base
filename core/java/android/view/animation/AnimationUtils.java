@@ -16,6 +16,8 @@
 
 package android.view.animation;
 
+import com.android.internal.camera.DeviceCameraConfig;
+
 import android.annotation.AnimRes;
 import android.annotation.InterpolatorRes;
 import android.annotation.TestApi;
@@ -417,29 +419,31 @@ public class AnimationUtils {
                 interpolator = new AnticipateOvershootInterpolator(res, theme, attrs);
             } else if (name.equals("bounceInterpolator")) {
                 interpolator = new BounceInterpolator();
-            } else if (android.os.SystemProperties.getBoolean("ro.cloyuri.compat.camera", false)
-                    && name.equals("cubicBezierInterpolator")) {
+            } else if (name.equals("cubicBezierInterpolator")
+                    && !DeviceCameraConfig.SPRING.isEmpty()
+                    && DeviceCameraConfig.isClient(android.app.ActivityThread.currentPackageName())) {
                 final String ns = "http://schemas.android.com/apk/res/android";
                 interpolator = new PathInterpolator(
                         attrs.getAttributeFloatValue(ns, "fromXDelta", 0f),
                         attrs.getAttributeFloatValue(ns, "fromYDelta", 0f),
                         attrs.getAttributeFloatValue(ns, "toXDelta", 1f),
                         attrs.getAttributeFloatValue(ns, "toYDelta", 1f));
-            } else if (android.os.SystemProperties.getBoolean("ro.cloyuri.compat.camera", false)
-                    && name.equals("springInterpolator")) {
+            } else if (name.equals("springInterpolator")
+                    && !DeviceCameraConfig.SPRING.isEmpty()
+                    && DeviceCameraConfig.isClient(android.app.ActivityThread.currentPackageName())) {
                 final android.app.Application app = android.app.ActivityThread.currentApplication();
-                if (app == null || !"com.hihonor.camera".equals(app.getPackageName())) {
-                    throw new InflateException("HONOR spring resources require the camera framework");
+                if (app == null || !DeviceCameraConfig.isClient(app.getPackageName())) {
+                    throw new InflateException("OEM spring resources require the camera framework");
                 }
-                final String ns = "http://schemas.android.com/apk/res/androidhnext";
+                final String ns = DeviceCameraConfig.NAMESPACE;
                 try {
                     final Class<?> spring = app.getClassLoader().loadClass(
-                            "com.hihonor.animation.dynamicanimation.interpolator.SpringInterpolator");
+                            DeviceCameraConfig.SPRING);
                     interpolator = (Interpolator) spring.getConstructor(float.class, float.class)
                             .newInstance(attrs.getAttributeFloatValue(ns, "stiffness", 800f),
                                     attrs.getAttributeFloatValue(ns, "damping", 15f));
                 } catch (ReflectiveOperationException e) {
-                    throw new InflateException("Cannot load HONOR spring interpolator", e);
+                    throw new InflateException("Cannot load OEM spring interpolator", e);
                 }
             } else if (name.equals("pathInterpolator")) {
                 interpolator = new PathInterpolator(res, theme, attrs);

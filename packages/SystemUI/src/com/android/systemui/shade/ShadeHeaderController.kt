@@ -71,6 +71,7 @@ import com.android.systemui.shade.ShadeViewProviderModule.Companion.SHADE_HEADER
 import com.android.systemui.shade.carrier.ShadeCarrierGroup
 import com.android.systemui.shade.carrier.ShadeCarrierGroupController
 import com.android.systemui.shade.data.repository.ShadeDisplaysRepository
+import com.android.systemui.statusbar.layout.StatusBarCutoutPadding
 import com.android.systemui.statusbar.phone.StatusBarLocation
 import com.android.systemui.statusbar.phone.StatusIconContainer
 import com.android.systemui.statusbar.phone.StatusOverlayHoverListenerFactory
@@ -91,6 +92,7 @@ import java.io.PrintWriter
 import javax.inject.Inject
 import javax.inject.Named
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlin.math.roundToInt
 
 /**
  * Controller for QS header.
@@ -105,13 +107,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 class ShadeHeaderController
 @Inject
 constructor(
-    @Named(SHADE_HEADER) private val header: MotionLayout,
+    @param:Named(SHADE_HEADER) private val header: MotionLayout,
     private val statusBarIconController: StatusBarIconController,
     private val tintedIconManagerFactory: TintedIconManager.Factory,
     private val privacyIconsController: HeaderPrivacyIconsController,
     private val perDisplaySubcomponentRepo: PerDisplayRepository<SystemUIDisplaySubcomponent>,
-    @ShadeDisplayAware private val configurationController: ConfigurationController,
-    @ShadeDisplayAware private val context: Context,
+    @param:ShadeDisplayAware private val configurationController: ConfigurationController,
+    @param:ShadeDisplayAware private val context: Context,
     private val shadeDisplaysRepositoryLazy: Lazy<ShadeDisplaysRepository>,
     private val variableDateViewControllerFactory: VariableDateViewController.Factory,
     private val unifiedBatteryViewModelFactory: BatteryViewModel.AlwaysShowPercent.Factory,
@@ -545,12 +547,10 @@ constructor(
             changes += combinedShadeHeadersConstraintManager.emptyCutoutConstraints()
         }
 
-        // Align the collapsed shade with the calibrated HNAAP status bar row.
-        if (android.os.SystemProperties.getBoolean("ro.cloyuri.compat.hd217_panel", false)) {
-            val top = cutout?.boundingRectTop
-            val shift = if (top != null && !top.isEmpty && top.top == 0 && !hasCornerCutout) {
-                top.height() * 0.1f
-            } else 0f
+        // Align the collapsed shade with the calibrated status bar row.
+        if (StatusBarCutoutPadding.hasCalibration(header.resources)) {
+            val shift =
+                if (hasCornerCutout) 0f else StatusBarCutoutPadding.get(header.context, cutout) / 2f
             changes += ConstraintsChanges(qqsConstraintsChanges = {
                 setTranslationY(R.id.clock, shift)
                 setTranslationY(R.id.date, shift)
@@ -571,7 +571,13 @@ constructor(
 
     private fun updateScrollY() {
         if (!largeScreenActive) {
-            header.scrollY = qsScrollY
+            // The QS contents may scroll before the shade starts collapsing.
+            // Release that offset with the header, before the scroll view resets at QQS.
+            header.scrollY = if (qsExpandedFraction.isFinite()) {
+                (qsScrollY * qsExpandedFraction.coerceIn(0f, 1f)).roundToInt()
+            } else {
+                qsScrollY
+            }
         }
     }
 
@@ -632,6 +638,7 @@ constructor(
         if (!largeScreenActive && visible) {
             logInstantEvent("updatePosition: $qsExpandedFraction")
             header.progress = qsExpandedFraction
+            updateScrollY()
             updateBatteryMode()
         }
     }

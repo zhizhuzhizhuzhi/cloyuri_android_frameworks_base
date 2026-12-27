@@ -336,6 +336,39 @@ class FlashlightRepositoryTest : SysuiTestCase() {
     }
 
     @Test
+    fun toggleWithoutSubscribers_readsCameraStateAndReleasesCallback() =
+        kosmos.runTest {
+            injectCameraCharacteristics(
+                true,
+                CameraCharacteristics.LENS_FACING_BACK,
+                maxLevel = BASE_TORCH_LEVEL,
+            )
+            startFlashlightRepository(true)
+            runCurrent()
+
+            underTest.toggle()
+            runCurrent()
+            verify(cameraManager).setTorchMode(anyString(), Mockito.eq(true))
+            underTest.toggle()
+            runCurrent()
+            verify(cameraManager).setTorchMode(anyString(), Mockito.eq(false))
+            verify(cameraManager, times(2)).unregisterTorchCallback(any<TorchCallback>())
+        }
+
+    @Test
+    fun toggleWithoutSubscribers_usesDefaultStrength() =
+        kosmos.runTest {
+            injectCameraCharacteristics(true, CameraCharacteristics.LENS_FACING_BACK)
+            startFlashlightRepository(true)
+            runCurrent()
+            underTest.toggle()
+            runCurrent()
+            verify(cameraManager)
+                .turnOnTorchWithStrengthLevel(anyString(), Mockito.eq(DEFAULT_DEFAULT_LEVEL))
+            verify(cameraManager).unregisterTorchCallback(any<TorchCallback>())
+        }
+
+    @Test
     fun enableThenDisable_stateUpdates() =
         kosmos.runTest {
             injectCameraCharacteristics(true, CameraCharacteristics.LENS_FACING_BACK)

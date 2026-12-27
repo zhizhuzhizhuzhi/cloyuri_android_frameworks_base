@@ -18,6 +18,7 @@ package com.android.systemui.statusbar.layout
 
 import android.content.Context
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.graphics.Rect
 import android.view.Display
 import android.view.DisplayCutout
@@ -74,6 +75,47 @@ class StatusBarContentInsetsProviderTest : SysuiTestCase() {
         }
         configurationController = ConfigurationControllerImpl(contextMock)
         setNoCutout()
+    }
+
+    private fun calibratePanel() {
+        val res = mock<Resources>()
+        whenever(contextMock.resources).thenReturn(res)
+        whenever(contextMock.displayId).thenReturn(Display.DEFAULT_DISPLAY)
+        whenever(res.configuration).thenReturn(configuration)
+        configuration.windowConfiguration.setMaxBounds(0, 0, 1080, 2160)
+        whenever(res.getInteger(com.android.internal.R.integer.config_cloyuriCameraCenterPercent))
+            .thenReturn(60)
+        setCutoutBounds(top = Rect(510, 0, 570, 60))
+    }
+
+    @Test
+    fun cameraRowPadding_onlyOnCalibratedMainDisplay() {
+        calibratePanel()
+        assertThat(StatusBarCutoutPadding.get(contextMock, dc)).isEqualTo(12)
+        whenever(contextMock.displayId).thenReturn(1)
+        assertThat(StatusBarCutoutPadding.get(contextMock, dc)).isEqualTo(0)
+    }
+
+    @Test
+    fun cameraRowPadding_usesTargetRotationAndBounds() {
+        calibratePanel()
+        val rotated = mock<DisplayCutout>()
+        whenever(display.rotation).thenReturn(ROTATION_NONE)
+        whenever(dc.getRotated(1080, 2160, ROTATION_NONE, ROTATION_LANDSCAPE)).thenReturn(rotated)
+        whenever(rotated.boundingRectTop).thenReturn(Rect(1050, 0, 1110, 40))
+        assertThat(StatusBarCutoutPadding.get(contextMock, dc, ROTATION_LANDSCAPE)).isEqualTo(8)
+        whenever(rotated.boundingRectTop).thenReturn(Rect(2100, 0, 2160, 40))
+        assertThat(StatusBarCutoutPadding.get(contextMock, dc, ROTATION_LANDSCAPE)).isEqualTo(0)
+    }
+
+    @Test
+    fun cameraRowPadding_ignoresEmptyAndCornerCutouts() {
+        calibratePanel()
+        setNoCutout()
+        assertThat(StatusBarCutoutPadding.get(contextMock, dc)).isEqualTo(0)
+        setCutoutBounds(top = Rect(0, 0, 100, 50))
+        assertThat(StatusBarCutoutPadding.get(contextMock, dc)).isEqualTo(0)
+        assertThat(StatusBarCutoutPadding.get(contextMock, null)).isEqualTo(0)
     }
 
     @Test

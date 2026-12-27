@@ -30,6 +30,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.internal.logging.uiEventLoggerFake
 import com.android.systemui.Flags as SysuiFlags
 import com.android.systemui.SysuiTestCase
+import com.android.systemui.kosmos.runCurrent
 import com.android.systemui.kosmos.runTest
 import com.android.systemui.res.R
 import com.android.systemui.screencapture.data.repository.fakeScreenCaptureDeviceStateRepository
@@ -75,6 +76,22 @@ class DefaultScreenshotActionsProviderTest : SysuiTestCase() {
     }
 
     @Test
+    fun deletePressedBeforeSave_deletesOnlyCurrentScreenshotOnce() =
+        kosmos.runTest {
+            actionsProvider = createActionsProvider()
+            val buttons = argumentCaptor<() -> Unit>()
+            verify(actionsCallback, times(3)).provideActionButton(any(), any(), buttons.capture())
+            buttons.thirdValue.invoke()
+            verifyNoMoreInteractions(actionExecutor)
+
+            actionsProvider.setCompletedScreenshot(validResult)
+            buttons.thirdValue.invoke()
+            runCurrent()
+            verify(actionExecutor).deleteScreenshot(validResult.uri, validResult.user)
+            verifyNoMoreInteractions(actionExecutor)
+        }
+
+    @Test
     @EnableFlags(SysuiFlags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
     fun previewActionAccessed_beforeScreenshotCompleted_doesNothing() =
         kosmos.runTest {
@@ -93,7 +110,7 @@ class DefaultScreenshotActionsProviderTest : SysuiTestCase() {
             actionsProvider = createActionsProvider()
 
             val actionButtonCaptor = argumentCaptor<() -> Unit>()
-            verify(actionsCallback, times(2))
+            verify(actionsCallback, times(3))
                 .provideActionButton(any(), any(), actionButtonCaptor.capture())
             actionButtonCaptor.allValues.forEach { it.invoke() }
             verifyNoMoreInteractions(actionExecutor)
@@ -108,7 +125,7 @@ class DefaultScreenshotActionsProviderTest : SysuiTestCase() {
             actionsProvider.setCompletedScreenshot(validResult)
 
             val actionButtonCaptor = argumentCaptor<() -> Unit>()
-            verify(actionsCallback, times(2))
+            verify(actionsCallback, times(3))
                 .provideActionButton(any(), any(), actionButtonCaptor.capture())
             actionButtonCaptor.firstValue.invoke()
 
@@ -150,7 +167,7 @@ class DefaultScreenshotActionsProviderTest : SysuiTestCase() {
             actionsProvider.onAssistContent(assistContent)
 
             val actionButtonCaptor = argumentCaptor<() -> Unit>()
-            verify(actionsCallback, times(3))
+            verify(actionsCallback, times(4))
                 .provideActionButton(any(), any(), actionButtonCaptor.capture())
             actionButtonCaptor.firstValue.invoke()
 
@@ -191,7 +208,7 @@ class DefaultScreenshotActionsProviderTest : SysuiTestCase() {
 
             val actionButtonCaptor = argumentCaptor<() -> Unit>()
             // Share, Copy, Open
-            verify(actionsCallback, times(3))
+            verify(actionsCallback, times(4))
                 .provideActionButton(any(), any(), actionButtonCaptor.capture())
             // Third button is Open
             actionButtonCaptor.lastValue.invoke()
@@ -217,7 +234,7 @@ class DefaultScreenshotActionsProviderTest : SysuiTestCase() {
             val previewActionCaptor = argumentCaptor<PreviewAction>()
             verify(actionsCallback).providePreviewAction(previewActionCaptor.capture())
             val actionButtonCaptor = argumentCaptor<() -> Unit>()
-            verify(actionsCallback, times(2))
+            verify(actionsCallback, times(3))
                 .provideActionButton(any(), any(), actionButtonCaptor.capture())
 
             actionButtonCaptor.firstValue.invoke()
@@ -243,10 +260,10 @@ class DefaultScreenshotActionsProviderTest : SysuiTestCase() {
             val onScrollClick = mock<ScrollClickCallback>()
             actionsProvider.onScrollChipReady(onScrollClick)
             val actionButtonCaptor = argumentCaptor<() -> Unit>()
-            // share, edit, scroll
-            verify(actionsCallback, times(3))
+            // share, edit, delete, scroll
+            verify(actionsCallback, times(4))
                 .provideActionButton(any(), any(), actionButtonCaptor.capture())
-            actionButtonCaptor.thirdValue.invoke()
+            actionButtonCaptor.lastValue.invoke()
 
             verify(onScrollClick).invoke(Uri.EMPTY)
         }
@@ -264,10 +281,10 @@ class DefaultScreenshotActionsProviderTest : SysuiTestCase() {
             actionsProvider.onScrollChipReady(onScrollClick)
             actionsProvider.setCompletedScreenshot(validResult)
             val actionButtonCaptor = argumentCaptor<() -> Unit>()
-            // share, edit, scroll
-            verify(actionsCallback, times(3))
+            // share, edit, delete, scroll
+            verify(actionsCallback, times(4))
                 .provideActionButton(any(), any(), actionButtonCaptor.capture())
-            actionButtonCaptor.thirdValue.invoke()
+            actionButtonCaptor.lastValue.invoke()
 
             verify(onScrollClick).invoke(validResult.uri)
         }
@@ -282,10 +299,10 @@ class DefaultScreenshotActionsProviderTest : SysuiTestCase() {
             actionsProvider.onScrollChipReady(onScrollClick)
             val actionButtonCaptor = argumentCaptor<() -> Unit>()
             actionsProvider.onScrollChipInvalidated()
-            // share, edit, scroll
-            verify(actionsCallback, times(3))
+            // share, edit, delete, scroll
+            verify(actionsCallback, times(4))
                 .provideActionButton(any(), any(), actionButtonCaptor.capture())
-            actionButtonCaptor.thirdValue.invoke()
+            actionButtonCaptor.lastValue.invoke()
 
             verify(onScrollClick, never()).invoke(any())
         }
@@ -304,10 +321,10 @@ class DefaultScreenshotActionsProviderTest : SysuiTestCase() {
             actionsProvider.onScrollChipInvalidated()
             actionsProvider.onScrollChipReady(onScrollClick2)
             val actionButtonCaptor = argumentCaptor<() -> Unit>()
-            // share, edit, scroll
-            verify(actionsCallback, times(3))
+            // share, edit, delete, scroll
+            verify(actionsCallback, times(4))
                 .provideActionButton(any(), any(), actionButtonCaptor.capture())
-            actionButtonCaptor.thirdValue.invoke()
+            actionButtonCaptor.lastValue.invoke()
 
             verify(onScrollClick2).invoke(Uri.EMPTY)
             verify(onScrollClick, never()).invoke(any())
@@ -330,10 +347,10 @@ class DefaultScreenshotActionsProviderTest : SysuiTestCase() {
             actionsProvider.onScrollChipReady(onScrollClick2)
             actionsProvider.setCompletedScreenshot(validResult)
             val actionButtonCaptor = argumentCaptor<() -> Unit>()
-            // share, edit, scroll
-            verify(actionsCallback, times(3))
+            // share, edit, delete, scroll
+            verify(actionsCallback, times(4))
                 .provideActionButton(any(), any(), actionButtonCaptor.capture())
-            actionButtonCaptor.thirdValue.invoke()
+            actionButtonCaptor.lastValue.invoke()
 
             verify(onScrollClick2).invoke(validResult.uri)
             verify(onScrollClick, never()).invoke(any())
@@ -440,10 +457,10 @@ class DefaultScreenshotActionsProviderTest : SysuiTestCase() {
             actionsProvider.setCompletedScreenshot(validResult)
 
             val actionButtonCaptor = argumentCaptor<() -> Unit>()
-            // share, copy
+            // share, copy, delete
             verify(actionsCallback, atLeastOnce())
                 .provideActionButton(any(), any(), actionButtonCaptor.capture())
-            val copyAction = actionButtonCaptor.lastValue
+            val copyAction = actionButtonCaptor.secondValue
             copyAction.invoke()
 
             val uriCaptor = argumentCaptor<Uri>()

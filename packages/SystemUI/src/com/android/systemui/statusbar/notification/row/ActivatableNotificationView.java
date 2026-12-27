@@ -347,8 +347,10 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
     protected void setBackgroundTintColor(int color) {
         if (color != mCurrentBackgroundTint) {
             mCurrentBackgroundTint = color;
-            if (notificationBackgroundTintOptimization() && color == mNormalColor) {
-                // We don't need to tint a normal notification
+            // Only the legacy tint path treats zero as "clear the tint". Transparent
+            // rows set the drawable color directly, so zero would erase the surface.
+            if (!notificationRowTransparency() && notificationBackgroundTintOptimization()
+                    && color == mNormalColor) {
                 color = 0;
             }
             mBackgroundNormal.setTint(color);

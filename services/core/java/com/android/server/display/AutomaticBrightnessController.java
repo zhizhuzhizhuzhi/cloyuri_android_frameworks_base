@@ -16,6 +16,8 @@
 
 package com.android.server.display;
 
+import com.android.server.cloyuri.DeviceHardware;
+
 import static android.hardware.display.DisplayManagerInternal.DisplayPowerRequest.POLICY_DOZE;
 
 import static com.android.server.display.BrightnessMappingStrategy.INVALID_LUX;
@@ -291,10 +293,11 @@ public class AutomaticBrightnessController {
     private Context mContext;
     @Nullable private DarkThemeCorrection mDarkThemeCorrection;
     private boolean mDarkThemeActive;
+    private boolean mDarkThemeReceiverRegistered;
     private final BroadcastReceiver mDarkThemeReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            if (mLightSensorEnabled && refreshDarkTheme()) {
+            if (mLightSensorEnabled && mDarkThemeCorrection != null && refreshDarkTheme()) {
                 updateAutoBrightness(true /* sendUpdate */, true /* isManuallySet */);
             }
         }
@@ -493,7 +496,11 @@ public class AutomaticBrightnessController {
         if (userInitiatedChange && enable) {
             prepareBrightnessAdjustmentSample();
         }
+        boolean notifyDisplay = mFusionLux != null && enable;
         changed |= setLightSensorEnabled(enable);
+        if (notifyDisplay) {
+            sendFusionInput(sensor -> sensor.displayState(displayState, displayPolicy));
+        }
 
         boolean isBrightnessThrottled = mBrightnessClamperController.isThrottled();
         if (mIsBrightnessThrottled != isBrightnessThrottled) {
@@ -509,6 +516,29 @@ public class AutomaticBrightnessController {
 
     void setDarkThemeCorrection(@Nullable DarkThemeCorrection correction) {
         mDarkThemeCorrection = correction;
+        if (mLightSensorEnabled) {
+            mHandler.post(this::updateDarkThemeReceiver);
+        }
+    }
+
+    // configure() can hold the brightness lock. Calling into ActivityManager there
+    // can deadlock with power and display updates. Reconcile on the controller
+    // looper after the lock is released, using the latest state even after stop().
+    private void updateDarkThemeReceiver() {
+        boolean listen = mLightSensorEnabled && mDarkThemeCorrection != null;
+        if (listen != mDarkThemeReceiverRegistered) {
+            if (listen) {
+                mContext.registerReceiver(mDarkThemeReceiver,
+                        new IntentFilter(Intent.ACTION_CONFIGURATION_CHANGED), null, mHandler);
+            } else {
+                mContext.unregisterReceiver(mDarkThemeReceiver);
+            }
+            mDarkThemeReceiverRegistered = listen;
+        }
+        // Catch configuration changes between sensor enable and registration.
+        if (listen && refreshDarkTheme()) {
+            updateAutoBrightness(true /* sendUpdate */, true /* isManuallySet */);
+        }
     }
 
     private boolean refreshDarkTheme() {
@@ -599,7 +629,7 @@ public class AutomaticBrightnessController {
             return false;
         }
         if (Float.isFinite(brightness) && brightness >= 0 && brightness <= 1
-                && Float.isFinite(honorTarget(brightness))) return true;
+                && Float.isFinite(fusionTarget(brightness))) return true;
         return setScreenBrightnessByUser(mAmbientLux, brightness);
     }
 
@@ -678,10 +708,10 @@ public class AutomaticBrightnessController {
         ipw.println("mLightSensor=" + mLightSensor);
         ipw.println("mLightSensorEnabled=" + mLightSensorEnabled);
         ipw.println("mLightSensorEnableTime=" + TimeUtils.formatUptime(mLightSensorEnableTime));
-        if (mHonorLux != null) {
-            ipw.println("mHonorFusedLux=" + mHonorFusedLux);
-            ipw.println("mHonorTarget=" + mHonorTarget);
-            ipw.println("mHonorPolicy=" + mHonorLux);
+        if (mFusionLux != null) {
+            ipw.println("mFusedLux=" + mFusedLux);
+            ipw.println("mFusionTarget=" + mFusionTarget);
+            ipw.println("mFusionPolicy=" + mFusionLux);
         }
         ipw.println("mCurrentLightSensorRate=" + mCurrentLightSensorRate);
         ipw.println("mAmbientLux=" + mAmbientLux);
@@ -755,141 +785,208 @@ public class AutomaticBrightnessController {
         }
     }
 
-    // Only HNAAP's built-in panel has the matching stock fusion and LABC calibration.
-    private AutoCloseable mHonorLux;
-    private int mHonorGeneration;
-    private float mHonorFusedLux = -1;
-    BrightnessTracker mHonorTracker;
-    private boolean mHonorSampling;
-    private volatile boolean mHonorCovered;
-    private boolean mHonorDisplayNear;
-    void honorDisplayNear(boolean near) {
-        if (mHonorDisplayNear != near) {
-            mHonorDisplayNear = near;
-            honorInput("displayNear",near ? 1f : 0f);
+    // Device sensor fusion is optional. Restore direct samples on startup or callback failure.
+    private DisplayDeviceConfig mLightPanel;
+    private java.util.function.DoubleSupplier mPanelBrightness;
+
+    void setLightPanel(DisplayDeviceConfig panel, java.util.function.DoubleSupplier brightness) {
+        mLightPanel = panel;
+        mPanelBrightness = brightness;
+    }
+
+    private DeviceHardware.LightDisplay lightDisplay() {
+        if (mLightPanel == null) return null;
+        return new DeviceHardware.LightDisplay(mLightPanel,
+                mBrightnessMappingStrategyMap.get(AUTO_BRIGHTNESS_MODE_DEFAULT),
+                (float) mPanelBrightness.getAsDouble(), mInitialLightSensorRate,
+                mDisplayPolicy, mDisplayState, DisplayPowerState.SCREEN_BRIGHTNESS_FLOAT,
+                DisplayPowerState.SCREEN_SDR_BRIGHTNESS_FLOAT,
+                value -> mAmbientBrightnessThresholds.getBrighteningThreshold((float) value),
+                value -> mAmbientBrightnessThresholds.getDarkeningThreshold((float) value));
+    }
+
+    private volatile DeviceHardware.LightFusion mFusionLux;
+    private int mFusionGeneration;
+    private float mFusedLux = -1;
+    BrightnessTracker mFusionTracker;
+    private boolean mFusionSampling;
+    private boolean mFusionDisplayNear;
+    void fusionDisplayNear(boolean near) {
+        if (mFusionDisplayNear != near) {
+            mFusionDisplayNear = near;
+            sendFusionInput(sensor -> sensor.displayNear(near ? 1f : 0f));
         }
     }
-    private com.android.server.wm.WindowManagerService mHonorWindow;
-    private final java.util.function.Consumer<Float> mHonorHistogram = this::honorHistogram;
-    private final android.view.WindowManagerPolicyConstants.PointerEventListener mHonorPointer =
-            this::honorPointer;
+    private com.android.server.wm.WindowManagerService mFusionWindow;
+    private final java.util.function.Consumer<Float> mFusionHistogram = this::fusionHistogram;
+    private FusionPointer mFusionPointer;
 
-    private void honorHistogram(float value) {
+    // configure() can hold the brightness lock. WindowManager takes its global lock,
+    // so reconcile on the controller handler after the power update has returned.
+    private void updateFusionPointer() {
+        if (mFusionPointer != null && (mFusionLux == null
+                || mFusionPointer.generation != mFusionGeneration)) {
+            try {
+                mFusionWindow.unregisterPointerEventListener(mFusionPointer, 0);
+            } catch (RuntimeException e) {
+                Slog.w(TAG, "Fusion touch detach", e);
+            }
+            mFusionPointer = null;
+            mFusionWindow = null;
+        }
+        if (mFusionLux == null || !mFusionLux.usesTouch() || mFusionPointer != null) return;
+        try {
+            if (android.view.WindowManagerGlobal.getWindowManagerService()
+                    instanceof com.android.server.wm.WindowManagerService wm) {
+                FusionPointer pointer = new FusionPointer(mFusionGeneration);
+                wm.registerPointerEventListener(pointer, 0);
+                mFusionWindow = wm;
+                mFusionPointer = pointer;
+            }
+        } catch (RuntimeException e) {
+            Slog.w(TAG, "Fusion touch cover unavailable", e);
+        }
+    }
+
+    private void fusionHistogram(float value) {
         mHandler.post(() -> {
-            if (mHonorSampling) honorInput("histogram", value);
+            if (mFusionSampling) sendFusionInput(sensor -> sensor.histogram(value));
         });
     }
-    private void honorPointer(android.view.MotionEvent event) {
-        int action = event.getActionMasked();
-        boolean covered = false;
-        int rotation = mContext.getResources().getConfiguration().windowConfiguration.getRotation();
-        int width = mContext.getResources().getDisplayMetrics().widthPixels;
-        if ((rotation == 1 || rotation == 3) && width > 0 && action != android.view.MotionEvent.ACTION_UP
-                && action != android.view.MotionEvent.ACTION_CANCEL) {
-            for (int i = 0; i < event.getPointerCount(); i++) {
-                if (action == android.view.MotionEvent.ACTION_POINTER_UP && i == event.getActionIndex()) continue;
-                float x = event.getX(i) / width;
-                if ((rotation == 1 ? x : 1f - x) <= 0.4f) covered = true;
-            }
+    private final class FusionPointer
+            implements android.view.WindowManagerPolicyConstants.PointerEventListener {
+        final int generation;
+        private boolean lastCovered;
+
+        FusionPointer(int generation) {
+            this.generation = generation;
         }
-        if (covered == mHonorCovered) return;
-        mHonorCovered = covered;
-        final boolean state = covered;
-        mHandler.post(() -> honorInput("covered", state ? 1f : 0f));
+
+        @Override
+        public void onPointerEvent(android.view.MotionEvent event) {
+            DeviceHardware.LightFusion fusion = mFusionLux;
+            if (fusion == null) return;
+            int rotation = mContext.getResources().getConfiguration().windowConfiguration.getRotation();
+            int width = mContext.getResources().getDisplayMetrics().widthPixels;
+            boolean covered = fusion.isCovered(event, rotation, width);
+            if (covered == lastCovered) return;
+            lastCovered = covered;
+            final boolean state = covered;
+            mHandler.post(() -> {
+                if (mFusionPointer == this && generation == mFusionGeneration) {
+                    sendFusionInput(sensor -> sensor.covered(state ? 1f : 0f));
+                }
+            });
+        }
     }
-    private void honorInput(String name, float value) {
-        if (mHonorLux == null) return;
+
+    private void sendFusionInput(java.util.function.Consumer<DeviceHardware.LightFusion> input) {
+        if (mFusionLux == null) return;
         try {
-            mHonorBridge.getMethod(name, float.class).invoke(mHonorLux, value);
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-            Slog.w(TAG, "Honor input " + name, e);
+            input.accept(mFusionLux);
+        } catch (RuntimeException | LinkageError e) {
+            Slog.w(TAG, "Light fusion input failed", e);
         }
     }
-    float honorRamp(float from, float to) {
-        if (!Float.isFinite(mHonorTarget) || mHonorLux == null || !(from >= 0 && from <= 1)
+
+    boolean fusionAutomaticTarget(float target) {
+        return mFusionLux != null && Float.isFinite(mFusionTarget)
+                && target > 0 && target <= 1 && Math.abs(mFusionTarget - target) < 0.000001f
+                && isInteractivePolicy(mDisplayPolicy)
+                && mCurrentBrightnessMapper.getMode() == AUTO_BRIGHTNESS_MODE_DEFAULT;
+    }
+
+    java.util.function.DoubleUnaryOperator fusionAnimation(float from, float to, float rate,
+            int policy, boolean night) {
+        try {
+            return mFusionLux.animation(from, to, rate, policy, night);
+        } catch (RuntimeException | LinkageError error) {
+            Slog.w(TAG, "Fusion animation unavailable", error);
+            return null;
+        }
+    }
+
+    float fusionRamp(float from, float to) {
+        if (!Float.isFinite(mFusionTarget) || mFusionLux == null || !(from >= 0 && from <= 1)
                 || !(to > 0 && to <= 1)) return 0;
         try {
-            return (Float) mHonorBridge.getMethod("ramp",float.class,float.class)
-                    .invoke(mHonorLux,from,to);
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-            Slog.w(TAG,"Honor ramp",e);
+            return mFusionLux.ramp(from, to);
+        } catch (RuntimeException | LinkageError e) {
+            Slog.w(TAG,"Fusion ramp",e);
             return 0;
         }
     }
-    void honorProgress(float value) { honorInput("progress", value); }
-    private void honorSampling(boolean on) {
-        if (mHonorTracker != null && mHonorSampling != on) {
-            mHonorSampling = on;
-            mHonorTracker.honorHistogram(mHonorHistogram,on);
+    void fusionProgress(float value) { sendFusionInput(sensor -> sensor.progress(value)); }
+    private void fusionSampling(boolean on) {
+        if (mFusionTracker != null && mFusionSampling != on) {
+            mFusionSampling = on;
+            mFusionTracker.fusionHistogram(mFusionHistogram,on);
         }
     }
-    private Class<?> mHonorBridge;
-    private java.lang.reflect.Method mHonorEvaluate;
-    private float mHonorTarget = Float.NaN;
+    private float mFusionTarget = Float.NaN;
 
-    private float honorTarget(float adjustment) {
-        if (mHonorLux == null || !mAmbientLuxValid || !isInteractivePolicy(mDisplayPolicy)
+    private float fusionTarget(float adjustment) {
+        if (mFusionLux == null || !mAmbientLuxValid || !isInteractivePolicy(mDisplayPolicy)
                 || mCurrentBrightnessMapper.getMode() != AUTO_BRIGHTNESS_MODE_DEFAULT
                 || !Float.isFinite(mAmbientLux) || mAmbientLux < 0) return Float.NaN;
         try {
-            if (mHonorEvaluate == null) {
-                mHonorEvaluate = mHonorBridge.getMethod("brightness",
-                        float.class, float.class, int.class);
-            }
-            float value = (Float) mHonorEvaluate.invoke(mHonorLux, mAmbientLux, adjustment,
+            float value = mFusionLux.brightness(mAmbientLux, adjustment,
                     android.app.ActivityManager.getCurrentUser());
             return value > 0 && value <= 1 ? value : Float.NaN;
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-            Slog.e(TAG, "Cannot evaluate stock HNAAP brightness", e);
+        } catch (RuntimeException | LinkageError e) {
+            Slog.e(TAG, "Cannot evaluate stock device brightness", e);
             return Float.NaN;
         }
     }
-    private final Runnable mHonorTimeout = this::onHonorTimeout;
+    private final Runnable mFusionTimeout = this::onFusionTimeout;
 
-    private final Runnable mStartHonorAfterBoot = this::startHonorAfterBoot;
+    private final Runnable mStartFusionAfterBoot = this::startFusionAfterBoot;
 
-    private void startHonorAfterBoot() {
-        if (mLightSensorEnabled && mHonorLux == null && startHonorLux()) {
+    private void startFusionAfterBoot() {
+        if (mLightSensorEnabled && mFusionLux == null && startFusionLux()) {
             mSensorManager.unregisterListener(mLightSensorListener);
             mHandler.removeMessages(MSG_UPDATE_AMBIENT_LUX);
             mAmbientLightRingBuffer.clear();
         }
     }
 
-    private void onHonorTimeout() {
-        if (mLightSensorEnabled && mHonorLux != null) {
-            Slog.w(TAG, "Honor fused light sensor timed out, restoring direct sensor");
-            stopHonorLux();
+    private void onFusionTimeout() {
+        if (mLightSensorEnabled && mFusionLux != null) {
+            Slog.w(TAG, "Fused light sensor timed out, restoring direct sensor");
+            stopFusionLux();
             mSensorManager.registerListener(mLightSensorListener, mLightSensor,
                     mCurrentLightSensorRate * 1000, mHandler);
         }
     }
 
-    private boolean startHonorLux() {
-        if (!android.os.SystemProperties.getBoolean("ro.cloyuri.compat.hd217_panel", false) || mLightSensor == null
-                || !"TCS3720ALSPRX Ambient Light Sensor Non-wakeup".equals(mLightSensor.getName())) {
+    private boolean startFusionLux() {
+        if (mLightSensor == null || !DeviceHardware.get().supportsLightFusion(mLightSensor)) {
             return false;
         }
         if (!android.os.SystemProperties.getBoolean("sys.boot_completed", false)) {
-            mHandler.postDelayed(mStartHonorAfterBoot, 2000);
+            mHandler.postDelayed(mStartFusionAfterBoot, 2000);
             return false;
         }
-        final int generation = ++mHonorGeneration;
+        final int generation = ++mFusionGeneration;
         try {
-            if (mHonorBridge == null) {
-                ClassLoader loader = new dalvik.system.PathClassLoader(
-                        "/system/framework/honor-lux.jar", ClassLoader.getSystemClassLoader());
-                mHonorBridge = loader.loadClass("org.cloyuri.honor.HonorLux");
-            }
             java.util.function.BiConsumer<Float, Float> receiver = (fused, accepted) -> {
-                if (generation != mHonorGeneration || !mLightSensorEnabled) return;
+                if (generation != mFusionGeneration || !mLightSensorEnabled || mFusionLux == null
+                        || fused == null) return;
                 if (Float.isNaN(fused)) {
                     if (mAmbientLuxValid) updateAutoBrightness(true, false);
                     return;
                 }
-                mHandler.removeCallbacks(mHonorTimeout);
-                mHandler.postDelayed(mHonorTimeout, 5000);
-                mHonorFusedLux = fused;
+                if (!Float.isFinite(fused) || fused < 0
+                        || (accepted != null && (!Float.isFinite(accepted) || accepted < 0))) {
+                    return;
+                }
+                if (mFusionLux.continuous()) {
+                    mHandler.removeCallbacks(mFusionTimeout);
+                    mHandler.postDelayed(mFusionTimeout, 5000);
+                } else if (accepted != null) {
+                    mHandler.removeCallbacks(mFusionTimeout);
+                }
+                mFusedLux = fused;
                 applyLightSensorMeasurement(mClock.getSensorEventScaleTime(), fused);
                 if (accepted == null) return;
                 if (mAmbientLuxValid) mPreThresholdLux = mAmbientLux;
@@ -898,46 +995,38 @@ public class AutomaticBrightnessController {
                 mAmbientLuxValid = true;
                 updateAutoBrightness(true, false);
             };
-            mHonorLux = (AutoCloseable) mHonorBridge.getConstructor(Context.class,
-                    android.os.Handler.class, java.util.function.BiConsumer.class)
-                    .newInstance(mContext, mHandler, receiver);
-            if (mHonorDisplayNear) honorInput("displayNear",1f);
-            try {
-                if (android.view.WindowManagerGlobal.getWindowManagerService()
-                        instanceof com.android.server.wm.WindowManagerService wm) {
-                    wm.registerPointerEventListener(mHonorPointer, 0);
-                    mHonorWindow = wm;
-                }
-            } catch (RuntimeException e) { Slog.w(TAG,"Honor touch cover unavailable",e); }
-            mHandler.postDelayed(mHonorTimeout, 5000);
+            DeviceHardware.LightSensorConfig config = new DeviceHardware.LightSensorConfig(
+                    mSensorManager, mLightSensor, mNormalLightSensorRate, mLightSensorWarmUpTimeConfig,
+                    mAmbientLightHorizonShort, mAmbientLightHorizonLong,
+                    mBrighteningLightDebounceConfig, mDarkeningLightDebounceConfig, lightDisplay());
+            mFusionLux = DeviceHardware.get().createLightFusion(mContext, mHandler, config, receiver);
+            if (mFusionLux == null) return false;
+            if (mFusionDisplayNear) sendFusionInput(sensor -> sensor.displayNear(1f));
+            if (mFusionLux.usesTouch()) mHandler.post(this::updateFusionPointer);
+            mHandler.postDelayed(mFusionTimeout, 5000);
             return true;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-            Slog.e(TAG, "Cannot start Honor light sensor", e);
-            stopHonorLux();
+            Slog.e(TAG, "Cannot start Fusion light sensor", e);
+            stopFusionLux();
             return false;
         }
     }
 
-    private void stopHonorLux() {
-        ++mHonorGeneration;
-        honorSampling(false);
-        if (mHonorWindow != null) {
-            try { mHonorWindow.unregisterPointerEventListener(mHonorPointer,0); }
-            catch (RuntimeException e) { Slog.w(TAG,"Honor touch detach",e); }
-            mHonorWindow = null;
-        }
-        mHonorCovered = false;
-        mHandler.removeCallbacks(mStartHonorAfterBoot);
-        mHandler.removeCallbacks(mHonorTimeout);
-        if (mHonorLux == null) return;
+    private void stopFusionLux() {
+        ++mFusionGeneration;
+        fusionSampling(false);
+        if (mFusionLux != null || mFusionPointer != null) mHandler.post(this::updateFusionPointer);
+        mHandler.removeCallbacks(mStartFusionAfterBoot);
+        mHandler.removeCallbacks(mFusionTimeout);
+        if (mFusionLux == null) return;
         try {
-            mHonorLux.close();
+            mFusionLux.close();
         } catch (Exception | LinkageError e) {
-            Slog.w(TAG, "Cannot detach Honor light sensor", e);
+            Slog.w(TAG, "Cannot detach Fusion light sensor", e);
         }
-        mHonorLux = null;
-        mHonorFusedLux = -1;
-        mHonorTarget = Float.NaN;
+        mFusionLux = null;
+        mFusedLux = -1;
+        mFusionTarget = Float.NaN;
     }
 
     private boolean setLightSensorEnabled(boolean enable) {
@@ -948,18 +1037,17 @@ public class AutomaticBrightnessController {
                 mCurrentLightSensorRate = mInitialLightSensorRate;
                 registerForegroundAppUpdater();
                 if (mDarkThemeCorrection != null) {
-                    mContext.registerReceiver(mDarkThemeReceiver,
-                            new IntentFilter(Intent.ACTION_CONFIGURATION_CHANGED), null, mHandler);
                     refreshDarkTheme();
+                    mHandler.post(this::updateDarkThemeReceiver);
                 }
-                if (startHonorLux()) return true;
+                if (startFusionLux()) return true;
                 mSensorManager.registerListener(mLightSensorListener, mLightSensor,
                         mCurrentLightSensorRate * 1000, mHandler);
                 return true;
             }
         } else if (mLightSensorEnabled) {
             mLightSensorEnabled = false;
-            stopHonorLux();
+            stopFusionLux();
             mAmbientLuxValid = !mResetAmbientLuxAfterWarmUpConfig;
             if (!mAmbientLuxValid) {
                 mPreThresholdLux = INVALID_LUX;
@@ -972,8 +1060,8 @@ public class AutomaticBrightnessController {
             mCurrentLightSensorRate = -1;
             mHandler.removeMessages(MSG_UPDATE_AMBIENT_LUX);
             unregisterForegroundAppUpdater();
-            if (mDarkThemeCorrection != null) {
-                mContext.unregisterReceiver(mDarkThemeReceiver);
+            if (mDarkThemeReceiverRegistered) {
+                mHandler.post(this::updateDarkThemeReceiver);
             }
             mSensorManager.unregisterListener(mLightSensorListener);
         }
@@ -1232,17 +1320,19 @@ public class AutomaticBrightnessController {
             return;
         }
 
-        mHonorTarget = honorTarget(Float.NaN);
+        mFusionTarget = fusionTarget(Float.NaN);
         boolean needHistogram = false;
-        if (Float.isFinite(mHonorTarget) && mAmbientLux > 10000) {
+        if (Float.isFinite(mFusionTarget) && mFusionLux != null) {
             try {
-                needHistogram = (Boolean)mHonorBridge.getMethod("needsHistogram").invoke(mHonorLux);
-            } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-                Slog.w(TAG, "Honor histogram idle", e);
+                needHistogram = mFusionLux.needsHistogram(mAmbientLux);
+            } catch (RuntimeException | LinkageError e) {
+                Slog.w(TAG, "Fusion histogram idle", e);
             }
         }
-        honorSampling(needHistogram);
-        float value = mHonorTarget;
+        fusionSampling(needHistogram);
+        float value = mFusionTarget;
+        boolean mapped = false;
+        boolean pending = false;
         if (!Float.isFinite(value)) {
             value = mCurrentBrightnessMapper.getBrightness(mAmbientLux, mForegroundAppPackageName,
                     mForegroundAppCategory);
@@ -1251,6 +1341,20 @@ public class AutomaticBrightnessController {
                     && mCurrentBrightnessMapper.getPreset()
                             == Settings.System.SCREEN_BRIGHTNESS_AUTOMATIC_NORMAL) {
                 value = mDarkThemeCorrection.adjust(mAmbientLux, value);
+            }
+            if (mFusionLux != null && isInteractivePolicy(mDisplayPolicy)
+                    && mCurrentBrightnessMapper.getMode() == AUTO_BRIGHTNESS_MODE_DEFAULT) {
+                try {
+                    float target = mFusionLux.mapBrightness(mAmbientLux, value, isManuallySet);
+                    if (target > 0f && target <= 1f) {
+                        pending = mFusionLux.pendingBrightness();
+                        mapped = true;
+                        value = target;
+                        mFusionTarget = target;
+                    }
+                } catch (RuntimeException | LinkageError e) {
+                    Slog.w(TAG, "Device brightness mapping unavailable", e);
+                }
             }
         }
         mRawScreenAutoBrightness = value;
@@ -1268,7 +1372,9 @@ public class AutomaticBrightnessController {
                 && newScreenAutoBrightness < mScreenBrighteningThreshold;
 
         // The stock ambient filter has already made the threshold decision.
-        if (!Float.isFinite(mHonorTarget) && withinThreshold && !isManuallySet
+        if (pending && Float.isFinite(mScreenAutoBrightness)
+                && currentBrightnessWithinAllowedRange) return;
+        if ((mapped || !Float.isFinite(mFusionTarget)) && withinThreshold && !isManuallySet
                 && currentBrightnessWithinAllowedRange) {
             if (mLoggingEnabled) {
                 Slog.d(TAG, "ignoring newScreenAutoBrightness: "
@@ -1690,7 +1796,7 @@ public class AutomaticBrightnessController {
     private final SensorEventListener mLightSensorListener = new SensorEventListener() {
         @Override
         public void onSensorChanged(SensorEvent event) {
-            if (mLightSensorEnabled && mHonorLux == null) {
+            if (mLightSensorEnabled && mFusionLux == null) {
                 // The time received from the sensor is in nano seconds, hence changing it to ms
                 final long time = TimeUnit.NANOSECONDS.toMillis(event.timestamp);
                 final float lux = event.values[0];

@@ -17,7 +17,7 @@ import java.util.List;
 
 /**
  * Adapts unsupported primitives and short buzz StepSegment runs into crisp hardware LRA
- * PrebakedSegments on vibrators that support hardware prebaked effects (e.g. Xiaomi AGM LRA HAL)
+ * PrebakedSegments on vibrators that support hardware prebaked effects
  * without CAP_COMPOSE_EFFECTS, eliminating ERM/rotor-motor-like buzzing on UI, fingerprint,
  * keyboard, and notification haptics.
  */

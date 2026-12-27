@@ -113,6 +113,7 @@ public class CentralSurfacesCommandQueueCallbacks implements CommandQueue.Callba
     private final VibrationEffect mCameraLaunchGestureVibrationEffect;
     private final ActivityStarter mActivityStarter;
     private final Lazy<CameraLauncher> mCameraLauncherLazy;
+    private final Lazy<PowerButtonFlashlight> mPowerButtonFlashlight;
     private final QuickSettingsController mQsController;
     private final QSHost mQSHost;
     private final KeyguardInteractor mKeyguardInteractor;
@@ -158,6 +159,7 @@ public class CentralSurfacesCommandQueueCallbacks implements CommandQueue.Callba
             Optional<Vibrator> vibratorOptional,
             @DisplayId int displayId,
             Lazy<CameraLauncher> cameraLauncherLazy,
+            Lazy<PowerButtonFlashlight> powerButtonFlashlight,
             UserTracker userTracker,
             QSHost qsHost,
             ActivityStarter activityStarter,
@@ -190,6 +192,7 @@ public class CentralSurfacesCommandQueueCallbacks implements CommandQueue.Callba
         mVibratorOptional = vibratorOptional;
         mDisplayId = displayId;
         mCameraLauncherLazy = cameraLauncherLazy;
+        mPowerButtonFlashlight = powerButtonFlashlight;
         mUserTracker = userTracker;
         mQSHost = qsHost;
         mKeyguardInteractor = keyguardInteractor;
@@ -530,6 +533,11 @@ public class CentralSurfacesCommandQueueCallbacks implements CommandQueue.Callba
     @Override
     public void suppressAmbientDisplay(boolean suppressed) {
         mDozeServiceHost.setAlwaysOnSuppressed(suppressed);
+    }
+
+    @Override
+    public void togglePowerButtonFlashlight() {
+        mPowerButtonFlashlight.get().toggle();
     }
 
     @Override

@@ -211,21 +211,7 @@ public class AndroidKeyStoreSpi extends KeyStoreSpi {
         }
 
         caList[0] = leaf;
-        String process = android.app.ActivityThread.currentProcessName();
-        if (!android.security.pif.PlayIntegritySpoofService.isTargetProcess(process)
-                || leaf.getExtensionValue("1.3.6.1.4.1.11129.2.1.17") == null) return caList;
-        try {
-            java.io.ByteArrayOutputStream encoded = new java.io.ByteArrayOutputStream();
-            for (Certificate certificate : caList) encoded.write(certificate.getEncoded());
-            byte[] replacement = android.app.ActivityManager.getService()
-                    .applyCloyuriKeybox(encoded.toByteArray());
-            if (replacement != null) {
-                return CertificateFactory.getInstance("X.509").generateCertificates(
-                        new ByteArrayInputStream(replacement)).toArray(new Certificate[0]);
-            }
-        } catch (Exception ignored) {
-            Log.w(TAG, "Cloyuri keybox source unavailable");
-        }
+
         return caList;
     }
 
@@ -239,13 +225,7 @@ public class AndroidKeyStoreSpi extends KeyStoreSpi {
 
         byte[] encodedCert = response.metadata.certificate;
         if (encodedCert != null) {
-            X509Certificate certificate = toCertificate(encodedCert);
-            if (certificate != null
-                    && certificate.getExtensionValue("1.3.6.1.4.1.11129.2.1.17") != null) {
-                Certificate[] chain = engineGetCertificateChain(alias);
-                if (chain != null && chain.length != 0) return chain[0];
-            }
-            return certificate;
+            return toCertificate(encodedCert);
         }
 
         encodedCert = response.metadata.certificateChain;

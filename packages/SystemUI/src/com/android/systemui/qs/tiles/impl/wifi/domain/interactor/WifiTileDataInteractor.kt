@@ -100,7 +100,7 @@ constructor(
                     secondaryLabel = secondary,
                 )
             } else {
-                WifiTileModel.Inactive(
+                WifiTileModel.Active(
                     icon = WifiTileIconModel(R.drawable.vd_wifi),
                     secondaryLabel = notConnectedDescription,
                 )

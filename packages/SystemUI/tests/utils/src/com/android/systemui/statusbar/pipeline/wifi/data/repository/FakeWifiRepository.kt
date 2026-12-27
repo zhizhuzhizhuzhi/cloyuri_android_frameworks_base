@@ -47,6 +47,10 @@ class FakeWifiRepository : WifiRepository {
     override val wifiToggleState: MutableStateFlow<WifiToggleState> =
         MutableStateFlow(WifiToggleState.Normal)
 
+    override fun disableWifi() {
+        _isWifiEnabled.value = false
+    }
+
     override fun enableWifi() {
         // No op
     }

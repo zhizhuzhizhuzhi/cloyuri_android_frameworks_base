@@ -282,4 +282,8 @@ interface IUsbManager
     @JavaPassthrough(annotation=
             "@android.annotation.RequiresPermission(android.Manifest.permission.MANAGE_USB)")
     void unregisterForPowerProfileInfoEvents(IPowerProfileInfoListener listener);
+
+    /* Foreground Settings session. New transaction at the end preserves all existing IDs. */
+    @EnforcePermission("MANAGE_USB")
+    boolean setSessionPeripheral(IBinder token, long functions, int operationId);
 }

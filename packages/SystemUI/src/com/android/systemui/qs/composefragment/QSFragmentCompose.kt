@@ -120,6 +120,7 @@ import com.android.systemui.dump.DumpManager
 import com.android.systemui.initOnBackPressedDispatcherOwner
 import com.android.systemui.keyboard.shortcut.ui.composable.InteractionsConfig
 import com.android.systemui.keyboard.shortcut.ui.composable.ProvideShortcutHelperIndication
+import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.lifecycle.repeatWhenAttached
 import com.android.systemui.lifecycle.setSnapshotBinding
 import com.android.systemui.log.table.TableLogBuffer
@@ -129,6 +130,7 @@ import com.android.systemui.media.remedia.ui.compose.Media
 import com.android.systemui.media.remedia.ui.compose.MediaPresentationStyle
 import com.android.systemui.media.remedia.ui.compose.MediaUiBehavior
 import com.android.systemui.media.remedia.ui.viewmodel.MediaViewModel
+import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.plugins.qs.QS
 import com.android.systemui.plugins.qs.QSContainerController
 import com.android.systemui.qs.composefragment.SceneKeys.QuickQuickSettings
@@ -143,8 +145,11 @@ import com.android.systemui.qs.composefragment.viewmodel.QSFragmentComposeViewMo
 import com.android.systemui.qs.footer.ui.compose.FooterActions
 import com.android.systemui.qs.panels.shared.model.QSFragmentComposeClippingTableLog
 import com.android.systemui.qs.panels.ui.compose.EditMode
+import com.android.systemui.qs.panels.ui.compose.LocalContinuousQs
 import com.android.systemui.qs.panels.ui.compose.QuickQuickSettings
 import com.android.systemui.qs.panels.ui.compose.TileGrid
+import com.android.systemui.qs.panels.ui.compose.toolbar.EditModeButton
+import com.android.systemui.qs.panels.ui.viewmodel.toolbar.EditModeButtonViewModel
 import com.android.systemui.qs.shared.ui.QuickSettings.Elements
 import com.android.systemui.qs.ui.composable.QuickSettingsShade
 import com.android.systemui.qs.ui.composable.QuickSettingsShade.systemGestureExclusionInShade
@@ -153,11 +158,14 @@ import com.android.systemui.res.R
 import com.android.systemui.shade.ShadeDisplayAware
 import com.android.systemui.statusbar.policy.ConfigurationController
 import com.android.systemui.statusbar.policy.ConfigurationController.ConfigurationListener
+import com.android.systemui.user.data.repository.UserRepository
 import com.android.systemui.util.LifecycleFragment
 import com.android.systemui.util.asIndenting
 import com.android.systemui.util.kotlin.pairwise
 import com.android.systemui.util.printSection
 import com.android.systemui.util.println
+import com.android.systemui.util.settings.SecureSettings
+import com.android.systemui.util.settings.SettingsProxyExt.observerFlow
 import java.io.PrintWriter
 import java.util.function.Consumer
 import javax.inject.Inject
@@ -169,7 +177,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 
 @SuppressLint("ValidFragment")
@@ -177,11 +189,27 @@ class QSFragmentCompose
 @Inject
 constructor(
     private val qsFragmentComposeViewModelFactory: QSFragmentComposeViewModel.Factory,
+    private val editButtonFactory: EditModeButtonViewModel.Factory,
+    private val userRepository: UserRepository,
+    private val activityStarter: ActivityStarter,
+    secureSettings: SecureSettings,
     @QSFragmentComposeClippingTableLog private val qsClippingTableLogBuffer: TableLogBuffer,
     private val dumpManager: DumpManager,
     @Background private val backgroundDispatcher: CoroutineDispatcher,
     @ShadeDisplayAware private val configurationController: ConfigurationController,
 ) : LifecycleFragment(), QS, Dumpable {
+
+    private val continuousLayout =
+        userRepository.selectedUserInfo
+            .flatMapLatest { user ->
+                val id = user.userHandle.identifier
+                val key = "cloyuri_qs_layout"
+                secureSettings.observerFlow(id, key)
+                    .onStart { emit(Unit) }
+                    .map { secureSettings.getIntForUser(key, 0, id) == 1 }
+            }
+            .flowOn(backgroundDispatcher)
+            .distinctUntilChanged()
 
     private val scrollListener = MutableStateFlow<QS.ScrollListener?>(null)
     private val collapsedMediaVisibilityChangedListener =
@@ -782,6 +810,26 @@ constructor(
 
     @Composable
     private fun ContentScope.QuickSettingsElement(modifier: Modifier = Modifier) {
+        val selected by continuousLayout.collectAsStateWithLifecycle(initialValue = false)
+        val configuration = LocalConfiguration.current
+        val continuous = selected && !viewModel.isInSplitShade &&
+            viewModel.statusBarState == com.android.systemui.statusbar.StatusBarState.SHADE &&
+            configuration.orientation == Configuration.ORIENTATION_PORTRAIT &&
+            configuration.screenWidthDp >= 320 && configuration.fontScale <= 1.35f
+        LaunchedEffect(continuous) { scrollState.scrollTo(0) }
+        if (continuous) {
+            PlatformTheme(isDarkTheme = isSystemInDarkTheme()) {
+                CompositionLocalProvider(LocalContinuousQs provides true) {
+                    ExpandedPanel(modifier, continuous = true)
+                }
+            }
+        } else {
+            ExpandedPanel(modifier, continuous = false)
+        }
+    }
+
+    @Composable
+    private fun ContentScope.ExpandedPanel(modifier: Modifier, continuous: Boolean) {
         val qqsPadding = viewModel.qqsHeaderHeight
         val qsExtraPadding = dimensionResource(R.dimen.qs_panel_padding_top)
         Column(
@@ -917,7 +965,30 @@ constructor(
                                         end = qsHorizontalMargin(),
                                     )
                         ) {
-                            QuickSettingsLayout(
+                            if (continuous) {
+                                ContinuousQuickPanel(
+                                    brightness = containerViewModel.brightnessSliderViewModel,
+                                    showBrightness = viewModel.isBrightnessSliderVisible,
+                                    listening = isListening,
+                                    media = {
+                                        if (viewModel.qsMediaVisible) {
+                                            Media()
+                                        } else {
+                                            val selectedUser by
+                                                userRepository.selectedUserInfo.collectAsStateWithLifecycle(
+                                                    initialValue = userRepository.getSelectedUserInfo()
+                                                )
+                                            IdleMediaControls(
+                                                active = isListening(),
+                                                user = selectedUser.userHandle,
+                                                activityStarter = activityStarter,
+                                                backgroundDispatcher = backgroundDispatcher,
+                                            )
+                                        }
+                                    },
+                                    tiles = TileGrid,
+                                )
+                            } else QuickSettingsLayout(
                                 brightness =
                                     if (viewModel.isBrightnessSliderVisible) {
                                         { BrightnessSlider() }
@@ -936,7 +1007,16 @@ constructor(
                         Elements.FooterActions,
                         Modifier.sysuiResTag(ResIdTags.qsFooterActions),
                     ) {
-                        FooterActions(viewModel = viewModel.footerActionsViewModel)
+                        if (continuous) {
+                            FooterActions(viewModel = viewModel.footerActionsViewModel) {
+                                val edit = rememberViewModel(traceName = "ContinuousQsEdit") {
+                                    editButtonFactory.create()
+                                }
+                                EditModeButton(edit, isVisible = viewModel.isQsFullyExpanded)
+                            }
+                        } else {
+                            FooterActions(viewModel = viewModel.footerActionsViewModel)
+                        }
                     }
                 }
             }

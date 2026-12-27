@@ -143,3 +143,7 @@
 -keep class com.google.android.submerge.** {
     *;
 }
+
+# Device implementations are loaded from separate system server jars.
+-keep class com.android.server.cloyuri.DeviceHardware { *; }
+-keep class com.android.server.cloyuri.DeviceHardware$* { *; }

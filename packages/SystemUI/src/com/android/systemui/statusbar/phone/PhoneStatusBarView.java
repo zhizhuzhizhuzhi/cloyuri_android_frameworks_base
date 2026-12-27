@@ -22,6 +22,7 @@ import android.annotation.Nullable;
 import android.app.ActivityManager;
 import android.content.Context;
 import android.content.res.Configuration;
+import android.graphics.Canvas;
 import android.graphics.Insets;
 import android.graphics.Rect;
 import android.graphics.Region;
@@ -48,6 +49,7 @@ import com.android.internal.policy.SystemBarUtils;
 import com.android.systemui.Gefingerpoken;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.gesture.StatusBarLongPressGestureDetector;
+import com.android.systemui.statusbar.layout.StatusBarCutoutPadding;
 import com.android.systemui.statusbar.phone.userswitcher.StatusBarUserSwitcherContainer;
 import com.android.systemui.user.ui.binder.StatusBarUserChipViewBinder;
 import com.android.systemui.user.ui.viewmodel.StatusBarUserChipViewModel;
@@ -58,6 +60,26 @@ import java.util.function.BooleanSupplier;
 
 public class PhoneStatusBarView extends FrameLayout {
     private static final String TAG = "PhoneStatusBarView";
+
+    // Translate only the drawn row. Layout, touch targets and the status-bar window stay fixed.
+    private static final long PIXEL_SHIFT_INTERVAL_MS = 60_000L;
+    private static final int PIXEL_SHIFT = 4;
+    private int mPixelShiftPhase;
+    private boolean mRowVisible;
+    private final Runnable mShiftRow = new Runnable() {
+        @Override
+        public void run() {
+            if (!mRowVisible || !isAttachedToWindow() || !isShown()
+                    || getDisplay() == null
+                    || getDisplay().getState() != android.view.Display.STATE_ON) {
+                resetPixelShift();
+                return;
+            }
+            mPixelShiftPhase = (mPixelShiftPhase + 1) % 4;
+            invalidate();
+            postDelayed(this, PIXEL_SHIFT_INTERVAL_MS);
+        }
+    };
 
     private int mRotationOrientation = -1;
     @Nullable
@@ -196,8 +218,59 @@ public class PhoneStatusBarView extends FrameLayout {
         }
     }
 
+    private void resetPixelShift() {
+        removeCallbacks(mShiftRow);
+        if (mPixelShiftPhase != 0) {
+            mPixelShiftPhase = 0;
+            invalidate();
+        }
+    }
+
+    private void schedulePixelShift() {
+        resetPixelShift();
+        if (mRowVisible && isAttachedToWindow()) {
+            postDelayed(mShiftRow, PIXEL_SHIFT_INTERVAL_MS);
+        }
+    }
+
+    @Override
+    public void onVisibilityAggregated(boolean isVisible) {
+        super.onVisibilityAggregated(isVisible);
+        mRowVisible = isVisible;
+        schedulePixelShift();
+    }
+
+    @Override
+    public void onScreenStateChanged(int screenState) {
+        super.onScreenStateChanged(screenState);
+        if (screenState == SCREEN_STATE_ON) {
+            schedulePixelShift();
+        } else {
+            resetPixelShift();
+        }
+    }
+
+    @Override
+    protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+        if (mPixelShiftPhase == 0 || child.getId() != R.id.status_bar_contents) {
+            return super.drawChild(canvas, child, drawingTime);
+        }
+        // Four absolute positions avoid drift even if the screen turns off between steps.
+        int dx = mPixelShiftPhase == 3 ? 0 : -Math.min(PIXEL_SHIFT, child.getPaddingLeft());
+        int dy = mPixelShiftPhase == 1 ? 0 : -PIXEL_SHIFT;
+        int save = canvas.save();
+        try {
+            canvas.translate(dx, dy);
+            return super.drawChild(canvas, child, drawingTime);
+        } finally {
+            canvas.restoreToCount(save);
+        }
+    }
+
     @Override
     protected void onDetachedFromWindow() {
+        mRowVisible = false;
+        resetPixelShift();
         super.onDetachedFromWindow();
         mDisplayCutout = null;
     }
@@ -428,16 +501,6 @@ public class PhoneStatusBarView extends FrameLayout {
         lp.height = bounds.height();
     }
 
-    // HNAAP reports the full 135px safe area, with the camera centered at y=81.
-    // Shift only the icon rows; the privacy indicator uses separate insets.
-    static int cameraRowPadding(DisplayCutout cutout) {
-        if (cutout == null || !android.os.SystemProperties.getBoolean("ro.cloyuri.compat.hd217_panel", false)) return 0;
-        final Rect top = cutout.getBoundingRectTop();
-        if (top.isEmpty() || top.top != 0) return 0;
-        // Center the remaining row at 81/135 of the scaled safe height.
-        return Math.round(top.height() * (2f * 81f / 135f - 1f));
-    }
-
     private void updateSafeInsets() {
         if (mInsetsFetcher == null) {
             Log.e(TAG, "mInsetsFetcher unexpectedly null");
@@ -447,7 +510,7 @@ public class PhoneStatusBarView extends FrameLayout {
         Insets insets = mInsetsFetcher.fetchInsets();
         setPadding(
                 insets.left,
-                insets.top + cameraRowPadding(mDisplayCutout),
+                insets.top + StatusBarCutoutPadding.get(getContext(), mDisplayCutout),
                 insets.right,
                 getPaddingBottom());
     }

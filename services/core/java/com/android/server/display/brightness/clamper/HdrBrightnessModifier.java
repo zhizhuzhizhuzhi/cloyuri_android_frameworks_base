@@ -16,6 +16,8 @@
 
 package com.android.server.display.brightness.clamper;
 
+import com.android.server.cloyuri.DeviceHardware;
+
 import static com.android.server.display.DisplayBrightnessState.CUSTOM_ANIMATION_RATE_NOT_SET;
 import static com.android.server.display.brightness.clamper.LightSensorController.INVALID_LUX;
 
@@ -56,47 +58,17 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
     static final float DEFAULT_MAX_HDR_SDR_RATIO = 1.0f;
     private static final float DEFAULT_HDR_LAYER_SIZE = -1.0f;
 
-    private static final int HONOR_HLG = 1 << 16;
-    private boolean mHonorHlg;
+    private static final int FLAG_HDR_HLG = 1 << 16;
+    private boolean mHlg;
 
-    private boolean isHd217() {
-        return mDisplayDeviceConfig != null && "HONOR WIN HD217 stock brightness".equals(
-                mDisplayDeviceConfig.getName());
+    private android.util.Spline deviceRatioSpline() {
+        if (mDisplayDeviceConfig == null) return null;
+        return DeviceHardware.get().hdrRatio(mDisplayDeviceConfig.getName(), mHlg);
     }
 
     private android.util.Spline activeRatioSpline() {
-        if (!isHd217()) return mHdrBrightnessData.sdrToHdrRatioSpline;
-        return mHonorHlg ? Hd217Ratio.HLG : Hd217Ratio.PQ;
-    }
-
-    // HD217 LABC and stock display calibration use logical backlight coordinates.
-    // Convert SDR nits to logical backlight, map the ceiling, then convert back.
-    private static final class Hd217Ratio extends android.util.Spline {
-        private static final float[] BACKLIGHT = new float[] {0.0f, 0.0156862f, 0.8823529f, 0.9764705f, 1.0f};
-        private static final float[] NITS = new float[] {0.0f, 1.0f, 800.0f, 2000.0f, 4000.0f};
-        private static final android.util.Spline TO_BL =
-                android.util.Spline.createLinearSpline(NITS, BACKLIGHT);
-        private static final android.util.Spline TO_NITS =
-                android.util.Spline.createLinearSpline(BACKLIGHT, NITS);
-        static final Hd217Ratio HLG = new Hd217Ratio(
-                new float[] {0.0f, 0.0157f, 0.0196f, 0.0831f, 0.1105f, 0.1223f, 0.1384f, 0.1498f, 0.2027f, 0.2431f, 1.0f},
-                new float[] {0.0f, 0.0192f, 0.0474f, 0.4784f, 0.583f, 0.6125f, 0.6576f, 0.7088f, 0.8824f, 0.9765f, 0.9765f});
-        static final Hd217Ratio PQ = new Hd217Ratio(
-                new float[] {0.0f, 0.0157f, 0.0196f, 0.0831f, 0.1105f, 0.1223f, 0.1384f, 0.1439f, 0.1498f, 0.1742f, 0.2027f, 0.2431f, 0.5616f, 0.8886f, 1.0f},
-                new float[] {0.0f, 0.0192f, 0.0428f, 0.4312f, 0.5125f, 0.603f, 0.7843f, 0.8824f, 0.8895f, 0.8989f, 0.9057f, 0.9157f, 0.9561f, 0.9765f, 0.9765f});
-        private final android.util.Spline mCurve;
-
-        Hd217Ratio(float[] x, float[] y) {
-            mCurve = android.util.Spline.createLinearSpline(x, y);
-        }
-
-        @Override
-        public float interpolate(float nits) {
-            if (!(nits > 0)) return 1f;
-            float target = mCurve.interpolate(TO_BL.interpolate(nits));
-            float ceiling = TO_NITS.interpolate(Math.min(target, 249f / 255f));
-            return Math.max(1f, ceiling / nits);
-        }
+        android.util.Spline calibration = deviceRatioSpline();
+        return calibration != null ? calibration : mHdrBrightnessData.sdrToHdrRatioSpline;
     }
 
     private final SurfaceControlHdrLayerInfoListener mHdrListener =
@@ -108,7 +80,7 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
                     mHandler.post(() -> HdrBrightnessModifier.this.onHdrInfoChanged(
                             hdrLayerPresent ? (float) (maxW * maxH) : DEFAULT_HDR_LAYER_SIZE,
                             hdrLayerPresent ? Math.max(maxDesiredHdrSdrRatio,
-                                    DEFAULT_MAX_HDR_SDR_RATIO) : DEFAULT_MAX_HDR_SDR_RATIO, (flags & HONOR_HLG) != 0));
+                                    DEFAULT_MAX_HDR_SDR_RATIO) : DEFAULT_MAX_HDR_SDR_RATIO, (flags & FLAG_HDR_HLG) != 0));
                 }
             };
     private final PluginManager.PluginChangeListener<HdrBoostOverride> mHdrOverrideListener =
@@ -222,7 +194,7 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
         pw.println("HdrBrightnessModifier:");
         pw.println("  mHdrBrightnessData=" + mHdrBrightnessData);
         pw.println("  mScreenSize=" + mScreenSize);
-        if (isHd217()) pw.println("  mHonorHlg=" + mHonorHlg);
+        if (deviceRatioSpline() != null) pw.println("  mHlg=" + mHlg);
         pw.println("  mMaxDesiredHdrRatio=" + mMaxDesiredHdrRatio);
         pw.println("  mHdrLayerSize=" + mHdrLayerSize);
         pw.println("  mAmbientLux=" + mAmbientLux);
@@ -443,8 +415,8 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
     // Called in DisplayControllerHandler
     private void onHdrInfoChanged(float hdrLayerSize, float maxDesiredHdrSdrRatio,
             boolean hlg) {
-        boolean transferChanged = mHonorHlg != hlg;
-        mHonorHlg = hlg;
+        boolean transferChanged = mHlg != hlg;
+        mHlg = hlg;
         mHdrLayerSize = hdrLayerSize;
         Mode newMode = recalculateMode(mHdrBrightnessData, mHdrBoostOverride);
         // mode changed, or mode was HDR  and maxDesiredHdrRatio changed

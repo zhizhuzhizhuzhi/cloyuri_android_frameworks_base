@@ -38,6 +38,7 @@ constructor(
     private val viewModel: NotificationIconContainerStatusBarViewModel,
     private val perDisplaySubcomponentRepository: PerDisplayRepository<SystemUIDisplaySubcomponent>,
     private val failureTracker: StatusBarIconViewBindingFailureTracker,
+    private val appIconBinder: NotificationAppIconBinder,
     private val defaultDisplayViewStore: StatusBarNotificationIconViewStore,
     private val connectedDisplaysViewStoreFactory:
         ConnectedDisplaysStatusBarNotificationIconViewStore.Factory,
@@ -68,6 +69,7 @@ constructor(
                         systemBarUtilsState = systemBarUtilsState,
                         failureTracker = failureTracker,
                         viewStore = viewStore,
+                        appIconBinder = appIconBinder,
                     )
                 }
             }

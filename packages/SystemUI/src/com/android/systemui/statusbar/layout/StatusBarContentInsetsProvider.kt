@@ -221,10 +221,8 @@ constructor(
         val cutout = checkNotNull(context.display).cutout ?: return false
         val topBounds = cutout.boundingRectTop
 
-        val point = Point()
-        checkNotNull(context.display).getRealSize(point)
-
-        return topBounds.left <= 0 || topBounds.right >= point.x
+        val bounds = context.resources.configuration.windowConfiguration.maxBounds
+        return topBounds.left <= 0 || topBounds.right >= bounds.width()
     }
 
     override fun getBoundingRectForPrivacyChipForRotation(
@@ -412,7 +410,9 @@ constructor(
 
     override fun getStatusBarPaddingTop(@Rotation rotation: Int?): Int {
         val res = rotation?.let { it -> getResourcesForRotation(it, context) } ?: context.resources
-        return res.getDimensionPixelSize(R.dimen.status_bar_padding_top)
+        val padding = res.getDimensionPixelSize(R.dimen.status_bar_padding_top)
+        if (displayId != DEFAULT_DISPLAY) return padding
+        return padding + StatusBarCutoutPadding.get(context, context.display?.cutout, rotation)
     }
 
     override fun dump(pw: PrintWriter, args: Array<out String>) {

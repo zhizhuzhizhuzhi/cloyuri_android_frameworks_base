@@ -581,6 +581,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
     private boolean mShouldEarlyShortPressOnPower;
     boolean mShouldEarlyShortPressOnStemPrimary;
     int mLongPressOnPowerBehavior;
+    private static final String POWER_BUTTON_TORCH = "torch_power_button_gesture";
+    private volatile boolean mPowerButtonTorchEnabled;
     long mLongPressOnPowerAssistantTimeoutMs;
     int mVeryLongPressOnPowerBehavior;
     int mDoublePressOnPowerBehavior;
@@ -893,6 +895,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
             resolver.registerContentObserver(Settings.Global.getUriFor(
                     Settings.Global.POWER_BUTTON_LONG_PRESS), false, this,
                     UserHandle.USER_ALL);
+            resolver.registerContentObserver(Settings.Secure.getUriFor(POWER_BUTTON_TORCH),
+                    false, this, UserHandle.USER_ALL);
             resolver.registerContentObserver(Settings.Global.getUriFor(
                     Settings.Global.POWER_BUTTON_LONG_PRESS_DURATION_MS), false, this,
                     UserHandle.USER_ALL);
@@ -2551,7 +2555,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
 
         @Override
         public boolean supportLongPress() {
-            return hasLongPressOnPowerBehavior();
+            return mPowerButtonTorchEnabled || hasLongPressOnPowerBehavior();
         }
 
         @Override
@@ -2611,6 +2615,20 @@ public class PhoneWindowManager implements WindowManagerPolicy {
         }
 
         private void onLongPress(@NonNull SingleKeyGestureEvent event) {
+            // A press may have already woken the display by the time this callback runs.
+            // Consume START and CANCEL here as well so the assistant does not also start.
+            if (mPowerButtonTorchEnabled && (mSingleKeyGestureDetector.beganFromNonInteractive()
+                    || isKeyguardShowingAndNotOccluded())) {
+                if (event.getAction() == ACTION_COMPLETE) {
+                    final StatusBarManagerInternal bar = getStatusBarManagerInternal();
+                    if (bar != null) {
+                        bar.togglePowerButtonFlashlight();
+                        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS,
+                                "Power button flashlight");
+                    }
+                }
+                return;
+            }
             if (mSingleKeyGestureDetector.beganFromNonInteractive()
                     && !mSupportLongPressPowerWhenNonInteractive) {
                 Slog.v(TAG, "Not support long press power when device is not interactive.");
@@ -3012,6 +3030,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                     mContext.getResources().getInteger(
                             com.android.internal.R.integer.config_triplePressOnPowerBehavior));
 
+            mPowerButtonTorchEnabled = Settings.Secure.getIntForUser(resolver,
+                    POWER_BUTTON_TORCH, 0, UserHandle.USER_CURRENT) != 0;
             final int longPressOnPowerBehavior = Settings.Global.getInt(resolver,
                     Settings.Global.POWER_BUTTON_LONG_PRESS,
                     mContext.getResources().getInteger(

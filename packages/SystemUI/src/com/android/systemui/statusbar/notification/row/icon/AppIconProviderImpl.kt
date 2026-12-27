@@ -121,6 +121,21 @@ constructor(
     /** Cache of black and white icons for use on AOD */
     private val skeletonCache = AppIconCache(systemClock = systemClock)
 
+    /** Per-view drawable with the profile badge and original colors, even with themed icons. */
+    @WorkerThread
+    fun getColorIcon(packageName: String, userHandle: UserHandle): Drawable? {
+        val cached =
+            standardCache.getOrFetchAppIcon(
+                packageName = packageName,
+                userHandle = userHandle,
+                drawableInstanceKey = "COLOR_STATUS_BAR",
+                createDrawable = { it.createIconDrawable(themed = false) },
+            ) {
+                fetchAppIconBitmapInfo(standardIconFactory, packageName, userHandle)
+            }
+        return cached.constantState?.newDrawable(sysuiContext.resources)?.mutate()
+    }
+
     override fun getOrFetchAppIcon(
         packageName: String,
         userHandle: UserHandle,

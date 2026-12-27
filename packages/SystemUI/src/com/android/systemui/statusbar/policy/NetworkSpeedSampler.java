@@ -11,8 +11,8 @@ import android.os.Looper;
 import android.os.SystemClock;
 
 import java.text.NumberFormat;
-import java.util.LinkedHashSet;
-import java.util.Set;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -23,7 +23,8 @@ final class NetworkSpeedSampler {
     interface Listener { void onNetworkSpeed(String label, double bytesPerSecond); }
     static final int BYTES_PER_KILOBYTE = 1000;
     private static final String[] UNITS = {"B/s", "kB/s", "MB/s", "GB/s", "TB/s"};
-    private static final long HANDOFF_GRACE_MS = 1500;
+    private static final long SAMPLE_MS = 1000;
+    private static final long MAX_INTERVAL_MS = 2 * SAMPLE_MS;
     private static NetworkSpeedSampler instance;
 
     static synchronized NetworkSpeedSampler get(Context context) {
@@ -35,47 +36,35 @@ final class NetworkSpeedSampler {
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
     private final ConnectivityManager connectivity;
     // All subscription state and deliveries are owned by the main thread.
-    private final Set<Listener> listeners = new LinkedHashSet<>();
-    private final Runnable stopWhenUnused = this::stopWhenUnused;
+    // Each collector may resume independently. Never replay a previous collector's rate.
+    private final Map<Listener, Long> listeners = new LinkedHashMap<>();
     private ScheduledFuture<?> job;
     private int generation;
-    private String latest = "";
-    private long latestAt;
-    private double latestBytesPerSecond;
+    private long stoppedAt = -SAMPLE_MS;
 
     private NetworkSpeedSampler(Context context) {
         connectivity = context.getSystemService(ConnectivityManager.class);
     }
 
     void addListener(Listener listener) {
-        main.removeCallbacks(stopWhenUnused);
-        listeners.add(listener);
-        boolean fresh = SystemClock.elapsedRealtime() - latestAt <= 2500;
-        listener.onNetworkSpeed(fresh ? latest : "", fresh ? latestBytesPerSecond : 0);
+        long now = SystemClock.elapsedRealtime();
+        listeners.put(listener, now);
+        listener.onNetworkSpeed("", 0);
         if (job == null) {
-            int session = ++generation;
-            job = worker.scheduleWithFixedDelay(new Sample(session), 0, 1, TimeUnit.SECONDS);
+            // A rapid toggle can still hit TrafficStats' one-second interface cache.
+            long delay = Math.max(0, stoppedAt + SAMPLE_MS - now);
+            job = worker.scheduleWithFixedDelay(
+                    new Sample(++generation), delay, SAMPLE_MS, TimeUnit.MILLISECONDS);
         }
     }
 
     void removeListener(Listener listener) {
-        listeners.remove(listener);
-        if (listeners.isEmpty()) {
-            main.removeCallbacks(stopWhenUnused);
-            // The status bar can disappear one frame before the shade becomes visible.
-            // Keep its baseline through that handoff, then stop when the display is idle.
-            main.postDelayed(stopWhenUnused, HANDOFF_GRACE_MS);
+        if (listeners.remove(listener) != null && listeners.isEmpty()) {
+            generation++;
+            job.cancel(false);
+            job = null;
+            stoppedAt = SystemClock.elapsedRealtime();
         }
-    }
-
-    private void stopWhenUnused() {
-        if (!listeners.isEmpty()) return;
-        generation++;
-        if (job != null) job.cancel(false);
-        job = null;
-        latest = "";
-        latestAt = 0;
-        latestBytesPerSecond = 0;
     }
 
     private final class Sample implements Runnable {
@@ -90,6 +79,7 @@ final class NetworkSpeedSampler {
         @Override public void run() {
             String label = "";
             double bytesPerSecond = 0;
+            long intervalStart = lastTime;
             long now = SystemClock.elapsedRealtime();
             try {
                 Network network = connectivity.getActiveNetwork();
@@ -101,7 +91,7 @@ final class NetworkSpeedSampler {
                 if (network != null && network.equals(lastNetwork) && iface != null
                         && iface.equals(lastIface) && valid && lastRx >= 0 && lastTx >= 0
                         && rx >= lastRx && tx >= lastTx
-                        && now > lastTime) {
+                        && now > lastTime && now - lastTime <= MAX_INTERVAL_MS) {
                     bytesPerSecond = ((double) (rx - lastRx) + (tx - lastTx))
                             * 1000d / (now - lastTime);
                 }
@@ -112,11 +102,12 @@ final class NetworkSpeedSampler {
                 lastTime = now;
                 double rate = bytesPerSecond;
                 int unit = 0;
-                while (rate >= BYTES_PER_KILOBYTE && unit < UNITS.length - 1) {
+                // Promote before rounding would render a four-digit value in one icon slot.
+                while (rate >= BYTES_PER_KILOBYTE - 0.5 && unit < UNITS.length - 1) {
                     rate /= BYTES_PER_KILOBYTE;
                     unit++;
                 }
-                format.setMaximumFractionDigits(unit > 0 && rate < 10 ? 1 : 0);
+                format.setMaximumFractionDigits(unit > 0 && rate < 9.95 ? 1 : 0);
                 if (valid) label = format.format(rate) + "\n" + UNITS[unit];
             } catch (RuntimeException unavailable) {
                 // A transient connectivity-service failure must not terminate the periodic job.
@@ -131,10 +122,11 @@ final class NetworkSpeedSampler {
             double measuredSpeed = bytesPerSecond;
             main.post(() -> {
                 if (session != generation) return;
-                latest = result;
-                latestAt = now;
-                latestBytesPerSecond = measuredSpeed;
-                for (Listener listener : listeners) listener.onNetworkSpeed(result, measuredSpeed);
+                for (Map.Entry<Listener, Long> entry : listeners.entrySet()) {
+                    if (measuredSpeed == 0 || intervalStart >= entry.getValue()) {
+                        entry.getKey().onNetworkSpeed(result, measuredSpeed);
+                    }
+                }
             });
         }
     }

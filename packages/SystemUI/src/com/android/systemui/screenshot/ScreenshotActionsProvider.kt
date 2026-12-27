@@ -91,6 +91,7 @@ constructor(
     private var onScrollClick: ScrollClickCallback? = null
     private var pendingAction: (suspend (ScreenshotSavedResult) -> Unit)? = null
     private var result: ScreenshotSavedResult? = null
+    private var deleteRequested = false
     private var webUri: Uri? = null
 
     init {
@@ -168,6 +169,26 @@ constructor(
                         result.user,
                         true,
                     )
+                }
+            }
+        }
+
+        // Custom destinations belong to the requesting app. Only offer deletion for
+        // screenshots exported to MediaStore by SystemUI.
+        if (request.customSaveUri == null) {
+            actionsCallback.provideActionButton(
+                ActionButtonAppearance(
+                    AppCompatResources.getDrawable(context, R.drawable.ic_screenshot_delete),
+                    context.getString(R.string.cloyuri_screenshot_delete),
+                    context.getString(R.string.cloyuri_screenshot_delete_description),
+                ),
+                showDuringEntrance = true,
+            ) {
+                onDeferrableActionTapped { saved ->
+                    if (!deleteRequested) {
+                        deleteRequested = true
+                        actionExecutor.deleteScreenshot(saved.uri, saved.user)
+                    }
                 }
             }
         }

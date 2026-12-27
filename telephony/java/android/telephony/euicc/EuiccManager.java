@@ -910,17 +910,20 @@ public class EuiccManager {
     public static final long INACTIVE_PORT_AVAILABILITY_CHECK = 240273417L;
 
     private final Context mContext;
-    private int mCardId;
+    private final boolean mUseDefaultCard;
+    private final int mCardId;
 
     /** @hide */
     public EuiccManager(Context context) {
         mContext = context;
-        mCardId = getCardIdForDefaultEuicc();
+        mUseDefaultCard = true;
+        mCardId = TelephonyManager.UNINITIALIZED_CARD_ID;
     }
 
     /** @hide */
     private EuiccManager(Context context, int cardId) {
         mContext = context;
+        mUseDefaultCard = false;
         mCardId = cardId;
     }
 
@@ -950,7 +953,7 @@ public class EuiccManager {
     public boolean isEnabled() {
         // In the future, this may reach out to IEuiccController (if non-null) to check any dynamic
         // restrictions.
-        return getIEuiccController() != null && refreshCardIdIfUninitialized();
+        return cardIdForOperation() != TelephonyManager.UNINITIALIZED_CARD_ID;
     }
 
     /**
@@ -967,11 +970,12 @@ public class EuiccManager {
      */
     @Nullable
     public String getEid() {
-        if (!isEnabled()) {
+        final int cardId = cardIdForOperation();
+        if (cardId == TelephonyManager.UNINITIALIZED_CARD_ID) {
             return null;
         }
         try {
-            return getIEuiccController().getEid(mCardId, mContext.getOpPackageName());
+            return getIEuiccController().getEid(cardId, mContext.getOpPackageName());
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
         }
@@ -995,12 +999,13 @@ public class EuiccManager {
                 "carrier privileges"
             })
     public long getAvailableMemoryInBytes() {
-        if (!isEnabled()) {
+        final int cardId = cardIdForOperation();
+        if (cardId == TelephonyManager.UNINITIALIZED_CARD_ID) {
             return EUICC_MEMORY_FIELD_UNAVAILABLE;
         }
         try {
             return getIEuiccController()
-                    .getAvailableMemoryInBytes(mCardId, mContext.getOpPackageName());
+                    .getAvailableMemoryInBytes(cardId, mContext.getOpPackageName());
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
         }
@@ -1021,11 +1026,12 @@ public class EuiccManager {
     @SystemApi
     @RequiresPermission(Manifest.permission.WRITE_EMBEDDED_SUBSCRIPTIONS)
     public int getOtaStatus() {
-        if (!isEnabled()) {
+        final int cardId = cardIdForOperation();
+        if (cardId == TelephonyManager.UNINITIALIZED_CARD_ID) {
             return EUICC_OTA_STATUS_UNAVAILABLE;
         }
         try {
-            return getIEuiccController().getOtaStatus(mCardId);
+            return getIEuiccController().getOtaStatus(cardId);
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
         }
@@ -1088,12 +1094,13 @@ public class EuiccManager {
             Manifest.permission.MANAGE_DEVICE_POLICY_MANAGED_SUBSCRIPTIONS})
     public void downloadSubscription(DownloadableSubscription subscription,
             boolean switchAfterDownload, PendingIntent callbackIntent) {
-        if (!isEnabled()) {
+        final int cardId = cardIdForOperation();
+        if (cardId == TelephonyManager.UNINITIALIZED_CARD_ID) {
             sendUnavailableError(callbackIntent);
             return;
         }
         try {
-            getIEuiccController().downloadSubscription(mCardId, subscription, switchAfterDownload,
+            getIEuiccController().downloadSubscription(cardId, subscription, switchAfterDownload,
                     mContext.getOpPackageName(), null /* resolvedBundle */, callbackIntent);
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
@@ -1153,7 +1160,8 @@ public class EuiccManager {
     @SystemApi
     @RequiresPermission(Manifest.permission.WRITE_EMBEDDED_SUBSCRIPTIONS)
     public void continueOperation(Intent resolutionIntent, Bundle resolutionExtras) {
-        if (!isEnabled()) {
+        final int cardId = cardIdForOperation();
+        if (cardId == TelephonyManager.UNINITIALIZED_CARD_ID) {
             PendingIntent callbackIntent =
                     resolutionIntent.getParcelableExtra(
                             EuiccManager.EXTRA_EMBEDDED_SUBSCRIPTION_RESOLUTION_CALLBACK_INTENT, android.app.PendingIntent.class);
@@ -1163,7 +1171,7 @@ public class EuiccManager {
             return;
         }
         try {
-            getIEuiccController().continueOperation(mCardId, resolutionIntent, resolutionExtras);
+            getIEuiccController().continueOperation(cardId, resolutionIntent, resolutionExtras);
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
         }
@@ -1193,12 +1201,13 @@ public class EuiccManager {
     @RequiresPermission(Manifest.permission.WRITE_EMBEDDED_SUBSCRIPTIONS)
     public void getDownloadableSubscriptionMetadata(
             DownloadableSubscription subscription, PendingIntent callbackIntent) {
-        if (!isEnabled()) {
+        final int cardId = cardIdForOperation();
+        if (cardId == TelephonyManager.UNINITIALIZED_CARD_ID) {
             sendUnavailableError(callbackIntent);
             return;
         }
         try {
-            getIEuiccController().getDownloadableSubscriptionMetadata(mCardId, subscription,
+            getIEuiccController().getDownloadableSubscriptionMetadata(cardId, subscription,
                     mContext.getOpPackageName(), callbackIntent);
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
@@ -1226,12 +1235,13 @@ public class EuiccManager {
     @SystemApi
     @RequiresPermission(Manifest.permission.WRITE_EMBEDDED_SUBSCRIPTIONS)
     public void getDefaultDownloadableSubscriptionList(PendingIntent callbackIntent) {
-        if (!isEnabled()) {
+        final int cardId = cardIdForOperation();
+        if (cardId == TelephonyManager.UNINITIALIZED_CARD_ID) {
             sendUnavailableError(callbackIntent);
             return;
         }
         try {
-            getIEuiccController().getDefaultDownloadableSubscriptionList(mCardId,
+            getIEuiccController().getDefaultDownloadableSubscriptionList(cardId,
                     mContext.getOpPackageName(), callbackIntent);
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
@@ -1248,11 +1258,12 @@ public class EuiccManager {
      */
     @Nullable
     public EuiccInfo getEuiccInfo() {
-        if (!isEnabled()) {
+        final int cardId = cardIdForOperation();
+        if (cardId == TelephonyManager.UNINITIALIZED_CARD_ID) {
             return null;
         }
         try {
-            return getIEuiccController().getEuiccInfo(mCardId);
+            return getIEuiccController().getEuiccInfo(cardId);
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
         }
@@ -1284,12 +1295,13 @@ public class EuiccManager {
             Manifest.permission.WRITE_EMBEDDED_SUBSCRIPTIONS,
             Manifest.permission.MANAGE_DEVICE_POLICY_MANAGED_SUBSCRIPTIONS})
     public void deleteSubscription(int subscriptionId, PendingIntent callbackIntent) {
-        if (!isEnabled()) {
+        final int cardId = cardIdForOperation();
+        if (cardId == TelephonyManager.UNINITIALIZED_CARD_ID) {
             sendUnavailableError(callbackIntent);
             return;
         }
         try {
-            getIEuiccController().deleteSubscription(mCardId,
+            getIEuiccController().deleteSubscription(cardId,
                     subscriptionId, mContext.getOpPackageName(), callbackIntent);
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
@@ -1350,7 +1362,8 @@ public class EuiccManager {
      */
     @RequiresPermission(Manifest.permission.WRITE_EMBEDDED_SUBSCRIPTIONS)
     public void switchToSubscription(int subscriptionId, PendingIntent callbackIntent) {
-        if (!isEnabled()) {
+        final int cardId = cardIdForOperation();
+        if (cardId == TelephonyManager.UNINITIALIZED_CARD_ID) {
             sendUnavailableError(callbackIntent);
             return;
         }
@@ -1365,7 +1378,7 @@ public class EuiccManager {
                 throw new IllegalArgumentException("Must use switchToSubscription with portIndex"
                         + " API for disable operation");
             }
-            getIEuiccController().switchToSubscription(mCardId,
+            getIEuiccController().switchToSubscription(cardId,
                     subscriptionId, mContext.getOpPackageName(), callbackIntent);
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
@@ -1415,7 +1428,8 @@ public class EuiccManager {
     @RequiresPermission(Manifest.permission.WRITE_EMBEDDED_SUBSCRIPTIONS)
     public void switchToSubscription(int subscriptionId, int portIndex,
             @NonNull PendingIntent callbackIntent) {
-        if (!isEnabled()) {
+        final int cardId = cardIdForOperation();
+        if (cardId == TelephonyManager.UNINITIALIZED_CARD_ID) {
             sendUnavailableError(callbackIntent);
             return;
         }
@@ -1431,7 +1445,7 @@ public class EuiccManager {
                 throw new SecurityException(
                         "Must have carrier privileges to use switchToSubscription with portIndex");
             }
-            getIEuiccController().switchToSubscriptionWithPort(mCardId,
+            getIEuiccController().switchToSubscriptionWithPort(cardId,
                     subscriptionId, portIndex, mContext.getOpPackageName(), callbackIntent);
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
@@ -1455,12 +1469,13 @@ public class EuiccManager {
     @RequiresPermission(Manifest.permission.WRITE_EMBEDDED_SUBSCRIPTIONS)
     public void updateSubscriptionNickname(
             int subscriptionId, @Nullable String nickname, @NonNull PendingIntent callbackIntent) {
-        if (!isEnabled()) {
+        final int cardId = cardIdForOperation();
+        if (cardId == TelephonyManager.UNINITIALIZED_CARD_ID) {
             sendUnavailableError(callbackIntent);
             return;
         }
         try {
-            getIEuiccController().updateSubscriptionNickname(mCardId,
+            getIEuiccController().updateSubscriptionNickname(cardId,
                     subscriptionId, nickname, mContext.getOpPackageName(), callbackIntent);
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
@@ -1486,12 +1501,13 @@ public class EuiccManager {
     @RequiresPermission(Manifest.permission.WRITE_EMBEDDED_SUBSCRIPTIONS)
     @Deprecated
     public void eraseSubscriptions(@NonNull PendingIntent callbackIntent) {
-        if (!isEnabled()) {
+        final int cardId = cardIdForOperation();
+        if (cardId == TelephonyManager.UNINITIALIZED_CARD_ID) {
             sendUnavailableError(callbackIntent);
             return;
         }
         try {
-            getIEuiccController().eraseSubscriptions(mCardId, callbackIntent);
+            getIEuiccController().eraseSubscriptions(cardId, callbackIntent);
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
         }
@@ -1514,12 +1530,13 @@ public class EuiccManager {
     @RequiresPermission(Manifest.permission.WRITE_EMBEDDED_SUBSCRIPTIONS)
     public void eraseSubscriptions(
             @ResetOption int options, @NonNull PendingIntent callbackIntent) {
-        if (!isEnabled()) {
+        final int cardId = cardIdForOperation();
+        if (cardId == TelephonyManager.UNINITIALIZED_CARD_ID) {
             sendUnavailableError(callbackIntent);
             return;
         }
         try {
-            getIEuiccController().eraseSubscriptionsWithOptions(mCardId, options, callbackIntent);
+            getIEuiccController().eraseSubscriptionsWithOptions(cardId, options, callbackIntent);
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
         }
@@ -1544,12 +1561,13 @@ public class EuiccManager {
      * @hide
      */
     public void retainSubscriptionsForFactoryReset(PendingIntent callbackIntent) {
-        if (!isEnabled()) {
+        final int cardId = cardIdForOperation();
+        if (cardId == TelephonyManager.UNINITIALIZED_CARD_ID) {
             sendUnavailableError(callbackIntent);
             return;
         }
         try {
-            getIEuiccController().retainSubscriptionsForFactoryReset(mCardId, callbackIntent);
+            getIEuiccController().retainSubscriptionsForFactoryReset(cardId, callbackIntent);
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
         }
@@ -1703,19 +1721,13 @@ public class EuiccManager {
     }
 
     /**
-     * Refreshes the cardId if its uninitialized, and returns whether we should continue the
-     * operation.
-     * <p>
-     * Note that after a successful refresh, the mCardId may be TelephonyManager.UNSUPPORTED_CARD_ID
-     * on older HALs. For backwards compatability, we continue to the LPA and let it decide which
-     * card to use.
+     * Resolve once per operation. Two callers may share this manager while SIMs are swapped.
+     * A manager created with createForCardId must never silently follow the new default.
+     * Legacy HALs returning UNSUPPORTED_CARD_ID leave the slot choice to the LPA.
      */
-    private boolean refreshCardIdIfUninitialized() {
-        // Refresh mCardId if its UNINITIALIZED_CARD_ID
-        if (mCardId == TelephonyManager.UNINITIALIZED_CARD_ID) {
-            mCardId = getCardIdForDefaultEuicc();
-        }
-        return mCardId != TelephonyManager.UNINITIALIZED_CARD_ID;
+    private int cardIdForOperation() {
+        if (getIEuiccController() == null) return TelephonyManager.UNINITIALIZED_CARD_ID;
+        return mUseDefaultCard ? getCardIdForDefaultEuicc() : mCardId;
     }
 
     private static void sendUnavailableError(PendingIntent callbackIntent) {
@@ -1763,8 +1775,10 @@ public class EuiccManager {
      *          {@link PackageManager#FEATURE_TELEPHONY_EUICC}.
      */
     public boolean isSimPortAvailable(int portIndex) {
+        final int cardId = cardIdForOperation();
+        if (cardId == TelephonyManager.UNINITIALIZED_CARD_ID) return false;
         try {
-            return getIEuiccController().isSimPortAvailable(mCardId, portIndex,
+            return getIEuiccController().isSimPortAvailable(cardId, portIndex,
                     mContext.getOpPackageName());
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();

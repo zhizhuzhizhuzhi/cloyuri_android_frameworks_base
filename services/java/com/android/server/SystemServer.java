@@ -3256,6 +3256,10 @@ public final class SystemServer implements Dumpable {
             t.traceEnd();
         }
 
+        t.traceBegin("StartAppAutoStartPolicy");
+        mSystemServiceManager.startService(com.android.server.am.AppAutoStartPolicy.class);
+        t.traceEnd();
+
         t.traceBegin("AppServiceManager");
         mSystemServiceManager.startService(AppBindingService.Lifecycle.class);
         t.traceEnd();

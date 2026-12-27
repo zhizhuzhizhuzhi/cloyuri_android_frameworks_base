@@ -148,17 +148,15 @@ public class DozeScreenBrightness extends BroadcastReceiver implements DozeMachi
         }
     };
 
-    // Both outputs are functions of ambient light alone. Never sample the user's slider.
-    private static float ambientTarget(boolean auth, float level) {
-        if (!Float.isFinite(level)) level = 0.107f;
-        return auth ? Math.max(0.059f, Math.min(0.135f, 0.025f + 0.37f * level))
-                : Math.max(0.030f, Math.min(0.086f, 0.016f + 0.24f * level));
-    }
-
     private void applyAmbientBrightness() {
-        boolean auth = mState == DozeMachine.State.DOZE_PULSING_AUTH_UI;
-        float target = ambientTarget(auth, mAmbientLevel);
-        mDozeService.setDozeScreenBrightness(target);
+        // The overlay contains final framework brightness values, not panel codes.
+        // Authentication uses the configured fixed doze level, independent of the AOD curve.
+        float target = mFixedAuthPulse
+                || !Float.isFinite(mAmbientLevel) ? mDefaultDozeBrightness : mAmbientLevel;
+        if (!Float.isFinite(target) || target <= 0f || target > 1f) {
+            target = mAmbientCurve.interpolate(0f);
+        }
+        setDozeBrightness(target);
         mDozeHost.setAodDimmingScrim(0f);
         mDozeHost.setAodWallpaperDimmingScrim(0f);
     }
@@ -172,7 +170,10 @@ public class DozeScreenBrightness extends BroadcastReceiver implements DozeMachi
             return;
         }
         mAmbientPending = level;
-        int direction = Math.abs(level - mAmbientLevel) < 0.004f ? 0 : level > mAmbientLevel ? 1 : -1;
+        // A fixed deadband can swallow the entire low-light portion of the curve.
+        float threshold = Math.max(Math.ulp(mAmbientLevel), mAmbientLevel * 0.05f);
+        int direction = Math.abs(level - mAmbientLevel) < threshold ? 0
+                : level > mAmbientLevel ? 1 : -1;
         if (direction == mAmbientDirection) return;
         mHandler.removeCallbacks(mAmbientCommit);
         mAmbientDirection = direction;
@@ -184,6 +185,17 @@ public class DozeScreenBrightness extends BroadcastReceiver implements DozeMachi
     private boolean mPaused = false;
     private boolean mScreenOff = false;
     private int mLastSensorValue = -1;
+    private DozeMachine mMachine;
+    private boolean mFixedAuthPulse;
+    private final float mNotificationPulseFloor;
+    private boolean mNotificationPulse;
+    private float mBaseBrightness = Float.NaN;
+
+    @Override
+    public void setDozeMachine(DozeMachine machine) {
+        mMachine = machine;
+    }
+
     private DozeMachine.State mState = DozeMachine.State.UNINITIALIZED;
 
     /**
@@ -214,6 +226,8 @@ public class DozeScreenBrightness extends BroadcastReceiver implements DozeMachi
     ) {
         mContext = context;
         mAmbientCurve = loadAmbientCurve(context);
+        mNotificationPulseFloor = context.getResources().getFloat(
+                com.android.systemui.res.R.dimen.doze_notification_pulse_brightness);
         mDozeService = service;
         mSensorManager = sensorManager;
         mDisplayManager = displayManager;
@@ -254,19 +268,40 @@ public class DozeScreenBrightness extends BroadcastReceiver implements DozeMachi
     @Override
     public void transitionTo(DozeMachine.State oldState, DozeMachine.State newState) {
         mState = newState;
-        if (mAmbientCurve != null && newState == DozeMachine.State.DOZE_PULSING_AUTH_UI) {
-            applyAmbientBrightness();
+        updateNotificationPulse(newState);
+        if (mAmbientCurve != null) {
+            boolean wasFixed = mFixedAuthPulse;
+            mFixedAuthPulse = newState == DozeMachine.State.DOZE_PULSING_AUTH_UI
+                    || newState == DozeMachine.State.DOZE_PULSING_WITHOUT_UI;
+            if (newState == DozeMachine.State.DOZE_REQUEST_PULSE && mMachine != null) {
+                int reason = mMachine.getPulseReason();
+                mFixedAuthPulse = reason == DozeLog.REASON_SENSOR_UDFPS_LONG_PRESS
+                        || reason == DozeLog.PULSE_REASON_FINGERPRINT_PULSE_SHOW_AUTH_UI
+                        || reason == DozeLog.PULSE_REASON_PICKUP_UDFPS_HINT;
+            }
+            if (wasFixed && !mFixedAuthPulse && (newState == DozeMachine.State.DOZE_PULSING
+                    || newState == DozeMachine.State.DOZE_PULSING_BRIGHT)) {
+                setLightSensorEnabled(true);
+                applyAmbientBrightness();
+            }
         }
         switch (newState) {
             case INITIALIZED:
                 startListeningForWallpaperSupportsAmbientMode();
                 resetBrightnessToDefault();
                 break;
+            case DOZE_PULSING_WITHOUT_UI:
+            case DOZE_PULSING_AUTH_UI:
+                if (mAmbientCurve != null) {
+                    setLightSensorEnabled(false);
+                    applyAmbientBrightness();
+                }
+                break;
             case DOZE_AOD:
             case DOZE_REQUEST_PULSE:
             case DOZE_AOD_DOCKED:
             case DOZE_AOD_MINMODE:
-                setLightSensorEnabled(true);
+                setLightSensorEnabled(!mFixedAuthPulse);
                 if (mAmbientCurve != null) applyAmbientBrightness();
                 break;
             case DOZE:
@@ -322,7 +357,7 @@ public class DozeScreenBrightness extends BroadcastReceiver implements DozeMachi
             float brightness = computeBrightness(sensorValue);
             brightnessReady = brightness >= 0;
             if (brightnessReady) {
-                mDozeService.setDozeScreenBrightness(
+                setDozeBrightness(
                         clampToDimBrightnessForScreenOff(clampToUserSetting(brightness)));
             }
 
@@ -402,12 +437,38 @@ public class DozeScreenBrightness extends BroadcastReceiver implements DozeMachi
     public void onAccuracyChanged(Sensor sensor, int accuracy) {
     }
 
+    private void updateNotificationPulse(DozeMachine.State state) {
+        if (!(mNotificationPulseFloor > 0f && mNotificationPulseFloor <= 1f)) return;
+        boolean active = switch (state) {
+            case DOZE_REQUEST_PULSE -> mMachine != null
+                    && mMachine.getPulseReason() == DozeLog.PULSE_REASON_NOTIFICATION;
+            case DOZE_PULSING, DOZE_PULSING_BRIGHT -> mNotificationPulse;
+            default -> false;
+        };
+        if (active == mNotificationPulse) return;
+        mNotificationPulse = active;
+        // A change-driven sensor may send no further samples during or after the pulse.
+        if (state != DozeMachine.State.FINISH && mBaseBrightness > 0f
+                && mBaseBrightness < mNotificationPulseFloor) {
+            setDozeBrightness(mBaseBrightness);
+        }
+    }
+
+    private void setDozeBrightness(float brightness) {
+        mBaseBrightness = brightness;
+        if (mNotificationPulse && brightness > 0f && brightness < mNotificationPulseFloor) {
+            float floor = clampToUserSetting(mNotificationPulseFloor);
+            if (floor > brightness) brightness = floor;
+        }
+        mDozeService.setDozeScreenBrightness(brightness);
+    }
+
     private void resetBrightnessToDefault() {
         if (mAmbientCurve != null) {
             applyAmbientBrightness();
             return;
         }
-        mDozeService.setDozeScreenBrightness(clampToDimBrightnessForScreenOff(
+        setDozeBrightness(clampToDimBrightnessForScreenOff(
                 clampToUserSettingOrAutoBrightness(mDefaultDozeBrightness)));
         mDozeHost.setAodDimmingScrim(0f);
         mDozeHost.setAodWallpaperDimmingScrim(0f);
@@ -539,6 +600,10 @@ public class DozeScreenBrightness extends BroadcastReceiver implements DozeMachi
                 + Arrays.toString(mSensorToWallpaperScrimOpacity));
         idpw.println("screenBrightnessDim=" + mScreenBrightnessDim);
         idpw.println("mDefaultDozeBrightness=" + mDefaultDozeBrightness);
+        if (mAmbientCurve != null) {
+            idpw.println("mAmbientLevel=" + mAmbientLevel);
+            idpw.println("mAmbientPending=" + mAmbientPending);
+        }
         idpw.println("mLastSensorValue=" + mLastSensorValue);
     }
 

@@ -443,4 +443,7 @@ oneway interface IStatusBar
      * Called when the configuration has been changed.
      */
     void onConfigurationChanged();
+
+    /** Toggle the flashlight for the opt-in power button gesture. */
+    void togglePowerButtonFlashlight();
 }

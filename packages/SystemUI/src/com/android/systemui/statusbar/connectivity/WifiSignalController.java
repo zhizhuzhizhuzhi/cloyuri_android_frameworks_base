@@ -263,7 +263,9 @@ public class WifiSignalController extends SignalController<WifiState, IconGroup>
 
 
     private void updateIconGroup() {
-	if (mCurrentState.wifiStandard == ScanResult.WIFI_STANDARD_11N) {
+        if (!mContext.getResources().getBoolean(R.bool.config_show_wifi_standard)) {
+            mCurrentState.iconGroup = mDefaultWifiIconGroup;
+        } else if (mCurrentState.wifiStandard == ScanResult.WIFI_STANDARD_11N) {
             mCurrentState.iconGroup = mWifi4IconGroup;
         } else if (mCurrentState.wifiStandard == ScanResult.WIFI_STANDARD_11AC) {
             mCurrentState.iconGroup = mWifi5IconGroup;

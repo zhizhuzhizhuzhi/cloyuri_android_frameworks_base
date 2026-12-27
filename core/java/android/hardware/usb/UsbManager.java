@@ -51,6 +51,7 @@ import android.hardware.usb.gadget.UsbSpeed;
 import android.os.Binder;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.IBinder;
 import android.os.ParcelFileDescriptor;
 import android.os.Process;
 import android.os.RemoteException;
@@ -369,6 +370,12 @@ public class UsbManager {
      * @hide
      */
     public static final String USB_FUNCTION_UVC = "uvc";
+    /** @hide */
+    public static final String USB_FUNCTION_HID_MOUSE = "hid_mouse";
+    /** @hide */
+    public static final String USB_FUNCTION_HID_KEYBOARD = "hid_keyboard";
+    /** @hide */
+    public static final String USB_FUNCTION_MASS_STORAGE = "mass_storage";
 
     /**
      * Name of Gadget Hal Not Present;
@@ -801,6 +808,21 @@ public class UsbManager {
      */
     @SystemApi
     public static final long FUNCTION_UVC = 1 << 7;
+    /** @hide */
+    public static final long FUNCTION_HID_MOUSE = 1L << 16;
+    /** @hide */
+    public static final long FUNCTION_HID_KEYBOARD = 1L << 17;
+    /** @hide */
+    public static final long FUNCTION_MASS_STORAGE = 1L << 18;
+
+    /**
+     * Manual, connection-scoped USB peripherals. Never valid as unlocked defaults.
+     * @hide
+     */
+    public static boolean isSessionPeripheral(long functions) {
+        return functions == FUNCTION_HID_MOUSE || functions == FUNCTION_HID_KEYBOARD
+                || functions == FUNCTION_MASS_STORAGE;
+    }
 
     private static final long SETTABLE_FUNCTIONS = FUNCTION_MTP | FUNCTION_PTP | FUNCTION_RNDIS
             | FUNCTION_MIDI | FUNCTION_NCM | FUNCTION_UVC;
@@ -822,6 +844,9 @@ public class UsbManager {
         FUNCTION_NAME_TO_CODE.put(UsbManager.USB_FUNCTION_ADB, FUNCTION_ADB);
         FUNCTION_NAME_TO_CODE.put(UsbManager.USB_FUNCTION_NCM, FUNCTION_NCM);
         FUNCTION_NAME_TO_CODE.put(UsbManager.USB_FUNCTION_UVC, FUNCTION_UVC);
+        FUNCTION_NAME_TO_CODE.put(USB_FUNCTION_HID_MOUSE, FUNCTION_HID_MOUSE);
+        FUNCTION_NAME_TO_CODE.put(USB_FUNCTION_HID_KEYBOARD, FUNCTION_HID_KEYBOARD);
+        FUNCTION_NAME_TO_CODE.put(USB_FUNCTION_MASS_STORAGE, FUNCTION_MASS_STORAGE);
     }
 
     /** @hide */
@@ -836,6 +861,9 @@ public class UsbManager {
             FUNCTION_ADB,
             FUNCTION_NCM,
             FUNCTION_UVC,
+            FUNCTION_HID_MOUSE,
+            FUNCTION_HID_KEYBOARD,
+            FUNCTION_MASS_STORAGE,
     })
     @Retention(RetentionPolicy.SOURCE)
     public @interface UsbFunctionMode {}
@@ -1812,6 +1840,20 @@ public class UsbManager {
     }
 
     /**
+     * Requests a Settings-owned session, or releases it with FUNCTION_NONE and the same token.
+     * @hide
+     */
+    @RequiresPermission(Manifest.permission.MANAGE_USB)
+    public boolean setSessionPeripheral(@NonNull IBinder token, @UsbFunctionMode long functions) {
+        int operationId = sUsbOperationCount.incrementAndGet() + Binder.getCallingUid();
+        try {
+            return mService.setSessionPeripheral(token, functions, operationId);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
      * Sets the current USB functions when in device mode.
      *
      * @deprecated use setCurrentFunctions(long) instead.
@@ -2645,6 +2687,15 @@ public class UsbManager {
         }
         if ((functions & FUNCTION_UVC) != 0) {
             joiner.add(UsbManager.USB_FUNCTION_UVC);
+        }
+        if ((functions & FUNCTION_HID_MOUSE) != 0) {
+            joiner.add(USB_FUNCTION_HID_MOUSE);
+        }
+        if ((functions & FUNCTION_HID_KEYBOARD) != 0) {
+            joiner.add(USB_FUNCTION_HID_KEYBOARD);
+        }
+        if ((functions & FUNCTION_MASS_STORAGE) != 0) {
+            joiner.add(USB_FUNCTION_MASS_STORAGE);
         }
         if ((functions & FUNCTION_ADB) != 0) {
             joiner.add(UsbManager.USB_FUNCTION_ADB);

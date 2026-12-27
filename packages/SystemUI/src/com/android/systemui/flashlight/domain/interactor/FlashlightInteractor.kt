@@ -27,6 +27,10 @@ class FlashlightInteractor @Inject constructor(private val repository: Flashligh
         repository.setEnabled(enabled)
     }
 
+    fun toggle() {
+        repository.toggle()
+    }
+
     fun setLevel(level: Int) {
         repository.setLevel(level)
     }

@@ -59,3 +59,6 @@ interface PaginatableGridLayout : GridLayout {
     /** The factory to use when creating the grid layout view model. */
     val viewModelFactory: PaginatableViewModel.Factory
 }
+
+/** Scoped to the expanded portrait panel; QQS, split shade and editing retain their own layouts. */
+internal val LocalContinuousQs = androidx.compose.runtime.staticCompositionLocalOf { false }

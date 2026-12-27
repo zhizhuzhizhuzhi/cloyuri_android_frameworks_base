@@ -223,6 +223,15 @@ class RampAnimator<T> {
         mProperty.setValue(mObject, linearVal);
     }
 
+    private void applyFusionValue(float linear, long frameTimeNanos) {
+        mLastFrameTimeNanos = frameTimeNanos;
+        mAnimating = linear != mTargetLinearValue;
+        mCurrentValue = mAnimatedValue = mAnimating
+                ? BrightnessUtils.convertLinearToGamma((float) Math.pow(linear,
+                        1.0f / mCurrentRampGamma)) : mTargetHlgValue;
+        mProperty.setValue(mObject, linear);
+    }
+
     void performNextAnimationStep(long frameTimeNanos) {
         final float timeDelta = (frameTimeNanos - mLastFrameTimeNanos) * 0.000000001f;
         mLastFrameTimeNanos = frameTimeNanos;
@@ -358,12 +367,43 @@ class RampAnimator<T> {
             mChoreographer.postVsyncCallback(mAnimationCallback);
         }
 
+        private java.util.function.DoubleUnaryOperator mFusionStep;
+
+        void setFusionStep(java.util.function.DoubleUnaryOperator step) {
+            mFusionStep = step;
+        }
+
+        private boolean advanceFusion(long time) {
+            if (mFusionStep == null) return false;
+            if (mFirst.mAnimating && mSecond.mAnimating
+                    && mFirst.mTargetLinearValue == mSecond.mTargetLinearValue
+                    && ValueAnimator.getDurationScale() != 0) {
+                float delta = (time - mFirst.mLastFrameTimeNanos) * 1e-9f;
+                float linear = Float.NaN;
+                try {
+                    linear = (float) mFusionStep.applyAsDouble(delta);
+                } catch (RuntimeException | LinkageError e) {
+                    android.util.Slog.w("RampAnimator", "Fusion step failed", e);
+                }
+                if (linear > 0 && linear <= 1) {
+                    mFirst.applyFusionValue(linear, time);
+                    mSecond.applyFusionValue(linear, time);
+                    if (!isAnimating()) mFusionStep = null;
+                    return true;
+                }
+            }
+            mFusionStep = null;
+            return false;
+        }
+
         private final VsyncCallback mAnimationCallback = new VsyncCallback() {
             @Override // Choreographer callback
             public void onVsync(Choreographer.FrameData frameData) {
                 long frameTimeNanos = frameData.getFrameTimeNanos();
-                mFirst.performNextAnimationStep(frameTimeNanos);
-                mSecond.performNextAnimationStep(frameTimeNanos);
+                if (!advanceFusion(frameTimeNanos)) {
+                    mFirst.performNextAnimationStep(frameTimeNanos);
+                    mSecond.performNextAnimationStep(frameTimeNanos);
+                }
                 if (isAnimating()) {
                     postAnimationCallback();
                 } else {

@@ -51,6 +51,7 @@ import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyBlocking
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 
 @RunWith(AndroidJUnit4::class)
@@ -134,6 +135,24 @@ class ActionExecutorTest : SysuiTestCase() {
             .isTrue()
     }
 
+    @Test
+    fun deleteScreenshot_rejectsCollectionsOtherUsersAndCustomDestinations() {
+        actionExecutor = createActionExecutor()
+        val user = UserHandle.of(10)
+        for (value in listOf(
+            "content://media/external/images/media",
+            "content://media/external/images/media/0",
+            "content://media/external/images/media/123?query=x",
+            "content://11@media/external/images/media/123",
+            "content://other/external/images/media/123",
+            "content://media/external/video/media/123",
+        )) {
+            actionExecutor.deleteScreenshot(Uri.parse(value), user)
+        }
+        scheduler.advanceUntilIdle()
+        verifyNoInteractions(viewProxy)
+    }
+
     private fun createActionExecutor(): ActionExecutor {
         return ActionExecutor(
             fakeContext,
@@ -141,6 +160,7 @@ class ActionExecutorTest : SysuiTestCase() {
             userRepository,
             clipboardManagerService,
             testScope,
+            mainDispatcher,
             window,
             viewProxy,
             onDismiss,

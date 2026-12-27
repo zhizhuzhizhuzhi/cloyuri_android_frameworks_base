@@ -16,6 +16,8 @@
 
 package com.android.server.vibrator;
 
+import com.android.server.cloyuri.DeviceHardware;
+
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.CombinedVibration;
@@ -25,6 +27,7 @@ import android.os.VibratorInfo;
 import android.os.vibrator.PrebakedSegment;
 import android.os.vibrator.VibrationEffectSegment;
 import android.util.SparseArray;
+import android.view.HapticFeedbackConstants;
 
 import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
@@ -213,5 +216,18 @@ final class HalVibration extends Vibration {
                 }
             }
         }
+    }
+
+    // Supplied by the trusted feedback path, never parsed from caller-provided text.
+    int feedbackConstant = android.view.HapticFeedbackConstants.NO_HAPTICS;
+
+    @Nullable
+    String deviceEffect() {
+        if (mScaleLevel != VibrationScaler.SCALE_NONE || mAdaptiveScale != 1f
+                || !(mOriginalEffect instanceof CombinedVibration.Mono mono)) {
+            return null;
+        }
+        return DeviceHardware.get().selectHapticEffect(mono.getEffect(),
+                callerInfo.attrs.getUsage(), callerInfo.opPkg, feedbackConstant);
     }
 }

@@ -180,6 +180,7 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
     private Runnable mLayoutRunnable;
     private boolean mIncreasedSize;
     private boolean mShowsConversation;
+    @Nullable private Drawable mNotificationAppIcon;
     private float mDozeAmount;
     private final NotificationDozeHelper mDozer;
 
@@ -430,6 +431,19 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
         return true;
     }
 
+    /** The underlying notification descriptor keeps updating while a launcher icon is visible. */
+    public void setNotificationAppIcon(@Nullable Drawable icon) {
+        if (mNotificationAppIcon == icon) return;
+        mNotificationAppIcon = icon;
+        if (!updateDrawable(false) && icon != null) {
+            mNotificationAppIcon = null;
+            updateDrawable(false);
+        }
+        setTag(R.id.icon_is_grayscale, null);
+        maybeUpdateIconScaleDimens();
+        updateIconColor();
+    }
+
     public void updateDrawable() {
         updateDrawable(true /* with clear */);
     }
@@ -511,6 +525,7 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
 
     @Nullable
     private Drawable loadDrawable(Context context, StatusBarIcon statusBarIcon) {
+        if (mNotificationAppIcon != null) return mNotificationAppIcon;
         if (statusBarIcon.preloadedIcon != null) {
             Drawable.ConstantState cached = statusBarIcon.preloadedIcon.getConstantState();
             if (cached != null) {
@@ -681,7 +696,7 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
     }
 
     private void updateIconColor() {
-        if (mShowsConversation) {
+        if (mShowsConversation || mNotificationAppIcon != null) {
             setColorFilter(null);
             return;
         }

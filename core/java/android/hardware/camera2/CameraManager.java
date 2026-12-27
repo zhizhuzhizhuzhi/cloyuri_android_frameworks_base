@@ -16,6 +16,8 @@
 
 package android.hardware.camera2;
 
+import com.android.internal.camera.DeviceCameraConfig;
+
 import static android.app.WindowConfiguration.ROTATION_UNDEFINED;
 import static android.companion.virtual.VirtualDeviceParams.DEVICE_POLICY_CUSTOM;
 import static android.companion.virtual.VirtualDeviceParams.DEVICE_POLICY_DEFAULT;
@@ -291,26 +293,27 @@ public final class CameraManager {
      */
     @NonNull
     public String[] getCameraIdList() throws CameraAccessException {
-        return getHonorSceneCameraIds(CameraManagerGlobal.get().getCameraIdList(
+        return getSceneCameraIds(CameraManagerGlobal.get().getCameraIdList(
                 mContext.getDeviceId(), getDevicePolicyFromContext(mContext)));
     }
 
-    /** HONOR's own app enumerates scene metadata in addition to public devices. */
-    private String[] getHonorSceneCameraIds(String[] publicIds) {
-        if (!android.os.SystemProperties.getBoolean("ro.cloyuri.compat.camera", false)
-                || !"com.hihonor.camera".equals(mContext.getOpPackageName())) {
+    /** An opted-in camera app enumerates scene metadata in addition to public devices. */
+    private String[] getSceneCameraIds(String[] publicIds) {
+        if (!DeviceCameraConfig.hasSceneMapping()
+                || !DeviceCameraConfig.isClient(mContext.getOpPackageName())) {
             return publicIds;
         }
         final java.util.LinkedHashSet<String> result = new java.util.LinkedHashSet<>(
                 java.util.Arrays.asList(publicIds));
         final java.util.ArrayList<String> pending = new java.util.ArrayList<>();
         try {
-            CameraCharacteristics base = getCameraCharacteristics("0");
+            CameraCharacteristics base = getCameraCharacteristics(DeviceCameraConfig.SCENE_PARENT);
             int[] mapping = base.get(new CameraCharacteristics.Key<int[]>(
-                    "com.hihonor.device.capabilities.cameraIdCustomInfo", int[].class));
-            if (mapping == null || mapping.length == 0 || mapping.length % 10 != 0
+                    DeviceCameraConfig.SCENE_TAG, int[].class));
+            if (mapping == null || mapping.length == 0 || mapping.length % DeviceCameraConfig.SCENE_STRIDE != 0
                     || mapping.length > 10240) return publicIds;
-            for (int i = 9; i < mapping.length; i += 10) {
+            for (int i = DeviceCameraConfig.SCENE_INDEX; i < mapping.length;
+                    i += DeviceCameraConfig.SCENE_STRIDE) {
                 if (mapping[i] < 0 || mapping[i] > 255) continue;
                 String id = Integer.toString(mapping[i]);
                 if (!result.contains(id) && !pending.contains(id)) pending.add(id);
@@ -327,11 +330,11 @@ public final class CameraManager {
                         }
                     }
                 } catch (CameraAccessException | IllegalArgumentException e) {
-                    android.util.Log.w(TAG, "HONOR scene metadata unavailable for " + id, e);
+                    android.util.Log.w(TAG, "Camera scene metadata unavailable for " + id, e);
                 }
             }
         } catch (CameraAccessException | IllegalArgumentException e) {
-            android.util.Log.w(TAG, "HONOR scene camera mapping unavailable", e);
+            android.util.Log.w(TAG, "Camera scene camera mapping unavailable", e);
             return publicIds;
         }
         return result.toArray(new String[0]);

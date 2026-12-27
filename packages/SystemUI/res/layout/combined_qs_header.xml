@@ -136,9 +136,11 @@ frame when animating QS <-> QQS transition
             android:paddingTop="@dimen/hover_system_icons_container_padding_top"
             android:paddingBottom="@dimen/hover_system_icons_container_padding_bottom">
 
+            <!-- Measure the battery at its natural width. Overflow belongs in the icon row. -->
             <com.android.systemui.statusbar.phone.StatusIconContainer
                 android:id="@+id/statusIcons"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
+                android:layout_weight="1"
                 android:layout_height="wrap_content"
                 android:paddingEnd="@dimen/signal_cluster_battery_padding" />
         </LinearLayout>

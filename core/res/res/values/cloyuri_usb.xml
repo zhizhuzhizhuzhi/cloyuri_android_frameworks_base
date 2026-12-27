@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <bool name="config_usbSessionPeripherals">false</bool>
+    <string name="usb_peripheral_notification_title">USB peripheral connected</string>
+</resources>

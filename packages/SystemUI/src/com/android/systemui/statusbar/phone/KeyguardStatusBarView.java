@@ -47,6 +47,7 @@ import com.android.settingslib.Utils;
 import com.android.systemui.plugins.DarkIconDispatcher.DarkReceiver;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.layout.StatusBarContentInsetsProvider;
+import com.android.systemui.statusbar.layout.StatusBarCutoutPadding;
 import com.android.systemui.statusbar.phone.SysuiDarkIconDispatcher.DarkChange;
 import com.android.systemui.statusbar.phone.ui.TintedIconManager;
 import com.android.systemui.statusbar.phone.userswitcher.StatusBarUserSwitcherContainer;
@@ -321,7 +322,7 @@ public class KeyguardStatusBarView extends RelativeLayout {
                 ? Math.max(mMinDotWidth, mPadding.right) : mPadding.right;
 
         int top = waterfallTop + mPadding.top
-                + PhoneStatusBarView.cameraRowPadding(mDisplayCutout);
+                + StatusBarCutoutPadding.get(getContext(), mDisplayCutout);
         setPadding(minLeft, top, minRight, 0);
     }
 

@@ -119,7 +119,7 @@ class WifiTileUserActionInteractorTest : SysuiTestCase() {
         }
 
     @Test
-    fun handleSecondaryClick_whenEnabledAndNotConnected_scansForWifi() =
+    fun handleSecondaryClick_whenEnabledAndNotConnected_disablesWifi() =
         testScope.runTest {
             isWifiEnabledState.value = true
             wifiToggleState.value = WifiToggleState.Normal
@@ -127,11 +127,11 @@ class WifiTileUserActionInteractorTest : SysuiTestCase() {
 
             underTest.handleInput(QSTileInputTestKtx.toggleClick(testModel))
 
-            verify(wifiRepository).scanForWifi()
+            verify(wifiRepository).disableWifi()
         }
 
     @Test
-    fun handleSecondaryClick_whenEnabledAndConnected_pausesWifi() =
+    fun handleSecondaryClick_whenEnabledAndConnected_disablesWifi() =
         testScope.runTest {
             isWifiEnabledState.value = true
             wifiToggleState.value = WifiToggleState.Normal
@@ -139,26 +139,28 @@ class WifiTileUserActionInteractorTest : SysuiTestCase() {
 
             underTest.handleInput(QSTileInputTestKtx.toggleClick(testModel))
 
-            verify(wifiRepository).pauseWifi()
+            verify(wifiRepository).disableWifi()
         }
 
     @Test
-    fun handleSecondaryClick_whenPausing_scansForWifi() =
+    fun handleSecondaryClick_whenPausingWhenOn_disablesWifi() =
         testScope.runTest {
+            isWifiEnabledState.value = true
             wifiToggleState.value = WifiToggleState.Pausing
 
             underTest.handleInput(QSTileInputTestKtx.toggleClick(testModel))
 
-            verify(wifiRepository).scanForWifi()
+            verify(wifiRepository).disableWifi()
         }
 
     @Test
-    fun handleSecondaryClick_whenScanning_pausesWifi() =
+    fun handleSecondaryClick_whenScanningWhenOn_disablesWifi() =
         testScope.runTest {
+            isWifiEnabledState.value = true
             wifiToggleState.value = WifiToggleState.Scanning
 
             underTest.handleInput(QSTileInputTestKtx.toggleClick(testModel))
 
-            verify(wifiRepository).pauseWifi()
+            verify(wifiRepository).disableWifi()
         }
 }

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="usb_peripheral_notification_title">已作为 USB 外设连接</string>
+</resources>

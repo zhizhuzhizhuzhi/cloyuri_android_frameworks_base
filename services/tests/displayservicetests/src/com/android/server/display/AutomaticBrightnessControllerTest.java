@@ -38,7 +38,11 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.ContextWrapper;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ApplicationInfo;
 import android.hardware.Sensor;
 import android.hardware.SensorEventListener;
@@ -59,6 +63,7 @@ import androidx.test.filters.SmallTest;
 import com.android.internal.display.BrightnessSynchronizer;
 import com.android.internal.display.BrightnessUtils;
 import com.android.server.display.brightness.clamper.BrightnessClamperController;
+import com.android.server.display.config.DisplayBrightnessMappingConfig.DarkThemeCorrection;
 import com.android.server.display.config.HysteresisLevels;
 import com.android.server.display.feature.DisplayManagerFlags;
 import com.android.server.testutils.OffsettableClock;
@@ -203,6 +208,65 @@ public class AutomaticBrightnessControllerTest {
                 0 /* brightness= */, false /* userChangedBrightness= */, 0 /* adjustment= */,
                 false /* userChanged= */, DisplayPowerRequest.POLICY_BRIGHT, Display.STATE_ON,
                 /* useNormalBrightnessForDoze= */ false, /* shouldResetShortTermModel= */ false);
+    }
+
+    @Test
+    public void darkThemeReceiver_followsLatestSensorStateOutsideConfigure() {
+        class TrackingContext extends ContextWrapper {
+            int registrations;
+            int removals;
+
+            TrackingContext(Context base) {
+                super(base);
+            }
+
+            @Override
+            public Intent registerReceiver(BroadcastReceiver receiver, IntentFilter filter,
+                    String permission, Handler scheduler) {
+                assertTrue(filter.hasAction(Intent.ACTION_CONFIGURATION_CHANGED));
+                registrations++;
+                return null;
+            }
+
+            @Override
+            public void unregisterReceiver(BroadcastReceiver receiver) {
+                removals++;
+            }
+        }
+
+        mController.stop();
+        TrackingContext context = new TrackingContext(mContext);
+        mContext = context;
+        setupController(INVALID_LUX, BrightnessMappingStrategy.INVALID_NITS,
+                /* applyDebounce= */ false, /* useHorizon= */ true);
+        mController.stop();
+        mController.setDarkThemeCorrection(new DarkThemeCorrection(null, null, 0f));
+
+        enableLightSensor();
+        mController.stop();
+        assertEquals(0, context.registrations);
+        mTestLooper.dispatchAll();
+        assertEquals(0, context.registrations);
+
+        enableLightSensor();
+        assertEquals(0, context.registrations);
+        mTestLooper.dispatchAll();
+        assertEquals(1, context.registrations);
+        mController.stop();
+        enableLightSensor();
+        mTestLooper.dispatchAll();
+        assertEquals(1, context.registrations);
+        assertEquals(0, context.removals);
+
+        mController.stop();
+        assertEquals(0, context.removals);
+        mTestLooper.dispatchAll();
+        assertEquals(1, context.removals);
+    }
+
+    private void enableLightSensor() {
+        mController.configure(AUTO_BRIGHTNESS_ENABLED, null, 0f, false, 0f, false,
+                DisplayPowerRequest.POLICY_BRIGHT, Display.STATE_ON, false, false);
     }
 
     @Test

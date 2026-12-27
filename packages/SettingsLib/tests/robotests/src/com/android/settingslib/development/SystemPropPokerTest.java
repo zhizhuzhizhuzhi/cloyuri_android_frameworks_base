@@ -35,6 +35,8 @@ import org.mockito.MockitoAnnotations;
 import org.mockito.Spy;
 import org.robolectric.RobolectricTestRunner;
 
+import java.util.Collections;
+
 @RunWith(RobolectricTestRunner.class)
 public class SystemPropPokerTest {
 
@@ -50,6 +52,7 @@ public class SystemPropPokerTest {
         MockitoAnnotations.initMocks(this);
         doReturn(mPokerTask).when(mSystemPropPoker).createPokerTask();
         doReturn(new String[] {"testService"}).when(mPokerTask).listServices();
+        doReturn(Collections.emptyList()).when(mPokerTask).excludedServices();
         doReturn(mMockBinder).when(mPokerTask).checkService("testService");
         doReturn(true).when(mMockBinder)
                 .transact(anyInt(), any(Parcel.class), nullable(Parcel.class), anyInt());
@@ -60,6 +63,16 @@ public class SystemPropPokerTest {
         mSystemPropPoker.poke();
         verify(mMockBinder, atLeastOnce())
                 .transact(anyInt(), any(Parcel.class), nullable(Parcel.class), anyInt());
+    }
+
+    @Test
+    public void testExactServiceExclusion() throws Exception {
+        doReturn(new String[] {"test", "testService"}).when(mPokerTask).listServices();
+        doReturn(Collections.singletonList("test")).when(mPokerTask).excludedServices();
+        mPokerTask.doInBackground();
+        verify(mPokerTask, never()).checkService("test");
+        verify(mPokerTask).checkService("testService");
+        verify(mMockBinder).transact(anyInt(), any(Parcel.class), nullable(Parcel.class), anyInt());
     }
 
     @Test

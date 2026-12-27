@@ -7,3 +7,7 @@
 # CoverageService guards optional jacoco class references with a runtime guard, so we can safely
 # suppress build-time warnings.
 -dontwarn org.jacoco.agent.rt.*
+
+# Device implementations are loaded from separate system server jars.
+-keep class com.android.server.cloyuri.DeviceHardware { *; }
+-keep class com.android.server.cloyuri.DeviceHardware$* { *; }

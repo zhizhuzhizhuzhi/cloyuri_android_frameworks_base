@@ -51,9 +51,6 @@ open class StatusBarIconHolder private constructor() {
                 else -> true
             }
         set(visible) {
-            if (isVisible == visible) {
-                //return
-            }
             when (type) {
                 TYPE_ICON -> icon!!.visible = visible
                 TYPE_BINDABLE,
@@ -100,7 +97,7 @@ open class StatusBarIconHolder private constructor() {
         /** Only applicable to [BindableIconHolder] */
         const val TYPE_BINDABLE = 5
 
-        /**  */
+        /** A Bluetooth connection icon with an optional battery level. */
         const val TYPE_BLUETOOTH = 6
 
         /** Returns a human-readable string representing the given type. */
@@ -109,6 +106,7 @@ open class StatusBarIconHolder private constructor() {
                 TYPE_ICON -> "ICON"
                 TYPE_MOBILE_NEW -> "MOBILE_NEW"
                 TYPE_WIFI_NEW -> "WIFI_NEW"
+                TYPE_BINDABLE -> "BINDABLE"
                 TYPE_BLUETOOTH -> "BLUETOOTH"
                 else -> "UNKNOWN"
             }

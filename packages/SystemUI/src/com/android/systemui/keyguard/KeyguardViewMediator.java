@@ -1873,7 +1873,7 @@ public class KeyguardViewMediator implements CoreStartable,
 
     @Override
     public void start() {
-        com.android.systemui.doze.HonorPocketController.start(mContext, mKeyguardStateController);
+        com.android.systemui.doze.PocketMotionController.start(mContext, mKeyguardStateController);
         synchronized (this) {
             setupLocked();
         }

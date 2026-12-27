@@ -21,6 +21,7 @@ import static android.media.MediaRouter.ROUTE_TYPE_REMOTE_DISPLAY;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.media.MediaRouter.RouteInfo;
 import android.media.projection.StopReason;
 import android.os.Handler;
@@ -91,6 +92,7 @@ public class CastTile extends QSTileImpl<BooleanState> {
     private boolean mCastTransportAllowed;
     private boolean mHotspotConnected;
     private static final String WFD_ENABLE = "persist.debug.wfd.enable";
+    private final boolean mSupportsWifiDisplay;
 
     private final CastDetailsViewModel.Factory mCastDetailsViewModelFactory;
     private final DialogCreator mDialogCreator;
@@ -118,6 +120,12 @@ public class CastTile extends QSTileImpl<BooleanState> {
     ) {
         super(host, uiEventLogger, backgroundLooper, mainHandler, falsingManager, metricsLogger,
                 statusBarStateController, activityStarter, qsLogger);
+        // Match DisplayManagerService.registerWifiDisplayAdapterLocked().
+        mSupportsWifiDisplay = mContext.getPackageManager()
+                .hasSystemFeature(PackageManager.FEATURE_WIFI_DIRECT)
+                && (mContext.getResources().getBoolean(
+                        com.android.internal.R.bool.config_enableWifiDisplay)
+                        || SystemProperties.getInt(WFD_ENABLE, -1) == 1);
         mController = castController;
         mKeyguard = keyguardStateController;
         mDialogTransitionAnimator = dialogTransitionAnimator;
@@ -187,9 +195,9 @@ public class CastTile extends QSTileImpl<BooleanState> {
 
     @Override
     public boolean getDetailsViewModel(Consumer<TileDetailsViewModel> callback) {
-        CastDetailsViewModel viewModel = mCastDetailsViewModelFactory
-                .create(mShadeDialogContextInteractor.getContext(), ROUTE_TYPE_REMOTE_DISPLAY);
         handleClick(() -> {
+            CastDetailsViewModel viewModel = mCastDetailsViewModelFactory
+                    .create(mShadeDialogContextInteractor.getContext(), ROUTE_TYPE_REMOTE_DISPLAY);
             if (!mKeyguard.isShowing()) {
                 callback.accept(viewModel);
             } else {
@@ -208,7 +216,11 @@ public class CastTile extends QSTileImpl<BooleanState> {
         }
 
         List<CastDevice> activeDevices = getActiveDevices();
-        if (willShowPrompt()) {
+        if (mSupportsWifiDisplay && activeDevices.isEmpty()) {
+            // MediaRouter only lists remembered or active Wi-Fi displays. Settings also
+            // offers the Miracast switch and lets the user pair a new receiver.
+            mActivityStarter.postStartActivityDismissingKeyguard(getLongClickIntent(), 0);
+        } else if (willShowPrompt(activeDevices)) {
             showPromptCallback.run();
         } else {
             mController.stopCasting(activeDevices.get(0), StopReason.STOP_QS_TILE);
@@ -219,8 +231,7 @@ public class CastTile extends QSTileImpl<BooleanState> {
     // either have no active devices (neither routes nor projection), or if we have an active
     // route. In other cases, we assume that a projection is active. This is messy, but this tile
     // never correctly handled the case where multiple devices were active :-/.
-    private boolean willShowPrompt() {
-        List<CastDevice> activeDevices = getActiveDevices();
+    private static boolean willShowPrompt(List<CastDevice> activeDevices) {
         return activeDevices.isEmpty() || (activeDevices.get(0).getTag() instanceof RouteInfo);
     }
 
@@ -351,7 +362,7 @@ public class CastTile extends QSTileImpl<BooleanState> {
                 state.secondaryLabel = "";
             }
             state.expandedAccessibilityClassName = Button.class.getName();
-            state.forceExpandIcon = willShowPrompt();
+            state.forceExpandIcon = willShowPrompt(getActiveDevices());
         } else {
             state.state = Tile.STATE_UNAVAILABLE;
             String noWifi = mContext.getString(R.string.quick_settings_cast_no_network);
@@ -375,7 +386,8 @@ public class CastTile extends QSTileImpl<BooleanState> {
     }
 
     private boolean canCastToNetwork() {
-         if (Flags.qsCastTileSkipWifiCheck()) {
+        // Wi-Fi Direct does not require a default infrastructure network.
+        if (mSupportsWifiDisplay || Flags.qsCastTileSkipWifiCheck()) {
             return true;
         } else {
             return mCastTransportAllowed || mHotspotConnected;

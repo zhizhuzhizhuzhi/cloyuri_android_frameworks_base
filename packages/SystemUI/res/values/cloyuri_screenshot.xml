@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cloyuri_screenshot_delete">Delete</string>
+    <string name="cloyuri_screenshot_delete_description">Delete screenshot</string>
+    <string name="cloyuri_screenshot_delete_failed">Could not delete screenshot</string>
+</resources>

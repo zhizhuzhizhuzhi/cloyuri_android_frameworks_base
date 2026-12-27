@@ -69,6 +69,9 @@ interface FlashlightRepository {
 
     fun setEnabled(enabled: Boolean)
 
+    /** Toggle from the current camera state, even without a visible torch control. */
+    fun toggle()
+
     /** Consistent with [CameraManager.turnOnTorchWithStrengthLevel] level cannot be 0 */
     fun setLevel(level: Int)
 
@@ -363,14 +366,29 @@ constructor(
     override val deviceSupportsFlashlight: Boolean
         get() = _deviceSupportsFlashlight
 
-    override fun setEnabled(enabled: Boolean) {
+    override fun setEnabled(enabled: Boolean) = requestEnabled(enabled)
+
+    override fun toggle() = requestEnabled(null)
+
+    private fun requestEnabled(requested: Boolean?) {
         bgScope.launch {
             if (!connectToCameraLoadFlashlightInfo()) {
                 logger.w("Could not connect to a flashlight")
                 return@launch
             }
-            val currentState = waitForStateToBecomeAvailableOrPermanentLyUnavailable()
+            val currentState =
+                if (requested == null) {
+                    // state is WhileSubscribed. A hardware gesture can arrive before the
+                    // first subscriber, or after another app has changed the torch.
+                    // firstOrNull cancels the temporary callback once a state is available.
+                    withTimeoutOrNull(RECONNECT_TIMEOUT.inWholeMilliseconds) {
+                        _state.firstOrNull()
+                    }
+                } else {
+                    waitForStateToBecomeAvailableOrPermanentLyUnavailable()
+                }
             if (currentState !is FlashlightModel.Available) return@launch
+            val enabled = requested ?: !currentState.enabled
 
             val currentFlashlightInfo = flashlightInfo.value
             if (currentFlashlightInfo !is FlashlightInfo.Supported.LoadedSuccessfully) return@launch

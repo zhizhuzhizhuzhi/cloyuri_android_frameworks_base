@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cloyuri_screenshot_delete">删除</string>
+    <string name="cloyuri_screenshot_delete_description">删除这张截图</string>
+    <string name="cloyuri_screenshot_delete_failed">无法删除截图</string>
+</resources>

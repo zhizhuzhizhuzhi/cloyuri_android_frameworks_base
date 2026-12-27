@@ -35,6 +35,7 @@ constructor(
     @ShadeDisplayAware private val systemBarUtilsState: SystemBarUtilsState,
     private val failureTracker: StatusBarIconViewBindingFailureTracker,
     private val viewStore: ShelfNotificationIconViewStore,
+    private val appIconBinder: NotificationAppIconBinder,
 ) {
     suspend fun bind(view: NotificationIconContainer) {
         viewModel.icons.bindIcons(
@@ -44,7 +45,7 @@ constructor(
             systemBarUtilsState = systemBarUtilsState,
             notifyBindingFailures = { failureTracker.shelfFailures = it },
             viewStore = viewStore,
-        )
+        ) { _, icon -> appIconBinder.bind(icon) }
     }
 }
 

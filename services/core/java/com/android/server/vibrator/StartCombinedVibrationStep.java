@@ -135,6 +135,14 @@ final class StartCombinedVibrationStep extends Step {
 
         if (steps.length == 1) {
             // No need to prepare and trigger sync effects on a single vibrator.
+            if (!conductor.isInSession && steps[0] != null
+                    && steps[0].vibrator instanceof VintfHalVibrator.DefaultHalVibrator) {
+                String type = getVibration().deviceEffect();
+                if (type != null) {
+                    steps[0] = new DeviceEffectStep(conductor, vibrationStartTime, steps[0].vibrator,
+                            type, effectMapping.effectAt(0), 0);
+                }
+            }
             return startVibrating(steps[0], effectMapping.effectAt(0), nextSteps);
         }
 
@@ -329,6 +337,44 @@ final class StartCombinedVibrationStep extends Step {
         private boolean requireMixedTriggerCapability(long prepareCapabilities, long capability) {
             return (prepareCapabilities & capability) != 0
                     && (prepareCapabilities & ~capability) != 0;
+        }
+    }
+
+    // Keep the session, cancellation, app-ops and accounting in Android's step queue.
+    private static final class DeviceEffectStep extends AbstractVibratorStep {
+        private final String mType;
+        private final VibrationEffect mFallback;
+
+        DeviceEffectStep(VibrationStepConductor conductor, long startTime, HalVibrator vibrator,
+                String type, VibrationEffect fallback, long deadline) {
+            super(conductor, startTime, vibrator, deadline);
+            mType = type;
+            mFallback = fallback;
+        }
+
+        @Override
+        @NonNull
+        public List<Step> play() {
+            if (mPendingVibratorOffDeadline > 0 || mVibratorCompleteCallbackReceived) stopVibrating();
+            int stepId = conductor.nextVibratorCallbackStepId(getVibratorId());
+            long duration = ((VintfHalVibrator.DefaultHalVibrator) vibrator).playDeviceEffect(
+                    mType, getVibration().id, stepId);
+            if (duration <= 0) {
+                AbstractVibratorStep original = conductor.nextVibrateStep(
+                        SystemClock.uptimeMillis(), vibrator, mFallback);
+                if (original == null) return VibrationStepConductor.EMPTY_STEP_LIST;
+                List<Step> next = original.play();
+                mVibratorOnResult = original.getVibratorOnDuration();
+                return next;
+            }
+            handleVibratorOnResult(duration);
+            getVibration().stats.reportVibratorOn(duration);
+            long end = SystemClock.uptimeMillis() + duration;
+            if (mFallback.getDuration() == Long.MAX_VALUE) {
+                return List.of(new DeviceEffectStep(conductor, end, vibrator, mType, mFallback,
+                        mPendingVibratorOffDeadline));
+            }
+            return List.of(new TurnOffVibratorStep(conductor, end, vibrator, false));
         }
     }
 }

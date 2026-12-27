@@ -22,10 +22,11 @@ import com.android.systemui.display.domain.interactor.DisplayStateInteractor
 import com.android.systemui.keyguard.WakefulnessLifecycle
 import com.android.systemui.shade.ShadeViewController
 import com.android.systemui.shade.domain.interactor.ShadeLockscreenInteractor
+import com.android.systemui.res.R
 import com.android.systemui.statusbar.LiftReveal
-import com.android.systemui.statusbar.LightRevealEffect
 import com.android.systemui.statusbar.LightRevealScrim
 import com.android.systemui.statusbar.NotificationShadeWindowController
+import com.android.systemui.statusbar.PowerButtonReveal
 import com.android.systemui.statusbar.StatusBarState
 import com.android.systemui.statusbar.StatusBarStateControllerImpl
 import com.android.systemui.util.settings.GlobalSettings
@@ -74,7 +75,6 @@ constructor(
     private var initialized = false
 
     private lateinit var lightRevealScrim: LightRevealScrim
-    private lateinit var revealEffect: LightRevealEffect
 
     private var animatorDurationScale = 1f
     private var shouldAnimateInKeyguard = false
@@ -99,11 +99,17 @@ constructor(
                     }
 
                     override fun onAnimationStart(animation: Animator) {
-                        if (dozeParameters.get().isMinModeActive()) {
-                            lightRevealScrim.revealEffect = LiftReveal
-                        } else {
-                            lightRevealScrim.revealEffect = revealEffect
-                        }
+                        lightRevealScrim.revealEffect =
+                            if (wakefulnessLifecycle.lastSleepReason ==
+                                PowerManager.GO_TO_SLEEP_REASON_POWER_BUTTON) {
+                                PowerButtonReveal(
+                                    context.resources.getDimensionPixelSize(
+                                        R.dimen.physical_power_button_center_screen_location_y
+                                    ).toFloat()
+                                )
+                            } else {
+                                LiftReveal
+                            }
                         interactionJankMonitor.begin(
                             notifShadeWindowControllerLazy.get().windowRootView,
                             CUJ_KEYGUARD_AOD_ENTER_ANIMATION,
@@ -134,7 +140,6 @@ constructor(
     ) {
         this.initialized = true
         this.lightRevealScrim = lightRevealScrim
-        this.revealEffect = lightRevealScrim.revealEffect
         this.centralSurfaces = centralSurfaces
 
         updateAnimatorDurationScale()

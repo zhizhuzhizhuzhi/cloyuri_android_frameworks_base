@@ -846,33 +846,33 @@ public class BrightnessTracker {
     }
 
     // Shared hardware sampler. Only the tracking client may persist its samples.
-    private boolean mHonorSampling;
-    private java.util.function.Consumer<Float> mHonorClient;
-    private final Runnable mHonorPoll = this::pollHonorHistogram;
+    private boolean mFusionSampling;
+    private java.util.function.Consumer<Float> mFusionClient;
+    private final Runnable mFusionPoll = this::pollFusionHistogram;
 
-    void honorHistogram(java.util.function.Consumer<Float> client, boolean start) {
+    void fusionHistogram(java.util.function.Consumer<Float> client, boolean start) {
         mBgHandler.post(() -> {
-            if (!start && mHonorClient != client) return;
-            mBgHandler.removeCallbacks(mHonorPoll);
-            mHonorClient = start ? client : null;
+            if (!start && mFusionClient != client) return;
+            mBgHandler.removeCallbacks(mFusionPoll);
+            mFusionClient = start ? client : null;
             if (start) {
-                pollHonorHistogram();
-            } else if (mHonorSampling) {
-                mHonorSampling = false;
+                pollFusionHistogram();
+            } else if (mFusionSampling) {
+                mFusionSampling = false;
                 if (!mColorSamplingEnabled) mInjector.enableColorSampling(false, 0);
             }
         });
     }
 
-    private void pollHonorHistogram() {
-        if (mHonorClient == null) return;
+    private void pollFusionHistogram() {
+        if (mFusionClient == null) return;
         try {
-            if (!mColorSamplingEnabled && !mHonorSampling) {
+            if (!mColorSamplingEnabled && !mFusionSampling) {
                 DisplayedContentSamplingAttributes attr = mInjector.getSamplingAttributes();
                 if (attr == null || attr.getPixelFormat() != PixelFormat.HSV_888
                         || (attr.getComponentMask() & COLOR_SAMPLE_COMPONENT_MASK) == 0) return;
-                mHonorSampling = mInjector.enableColorSampling(true, 16);
-                if (!mHonorSampling) return;
+                mFusionSampling = mInjector.enableColorSampling(true, 16);
+                if (!mFusionSampling) return;
             }
             DisplayedContentSample sample = mInjector.sampleColor(8);
             long[] bins = sample == null ? null : sample.getSampleComponent(
@@ -884,13 +884,13 @@ public class BrightnessTracker {
                     total += bins[i];
                     weighted += (double) i * bins[i];
                 }
-                if (total > 0) mHonorClient.accept((float) (weighted / total / (bins.length - 1)));
+                if (total > 0) mFusionClient.accept((float) (weighted / total / (bins.length - 1)));
             }
         } catch (RuntimeException e) {
-            Slog.w(TAG, "HNAAP histogram unavailable", e);
+            Slog.w(TAG, "device histogram unavailable", e);
             return;
         }
-        mBgHandler.postDelayed(mHonorPoll, 350);
+        mBgHandler.postDelayed(mFusionPoll, 350);
     }
 
     private void enableColorSampling() {
@@ -933,8 +933,8 @@ public class BrightnessTracker {
         if (!mColorSamplingEnabled) {
             return;
         }
-        if (mHonorClient != null) {
-            mHonorSampling = true;
+        if (mFusionClient != null) {
+            mFusionSampling = true;
         } else {
             mInjector.enableColorSampling(/* enable= */ false, /* noFrames= */ 0);
         }

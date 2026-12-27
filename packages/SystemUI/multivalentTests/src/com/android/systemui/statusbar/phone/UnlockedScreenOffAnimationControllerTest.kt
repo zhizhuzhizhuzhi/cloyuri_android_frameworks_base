@@ -31,13 +31,14 @@ import com.android.systemui.SysuiTestCase
 import com.android.systemui.display.domain.interactor.DisplayStateInteractor
 import com.android.systemui.keyguard.KeyguardViewMediator
 import com.android.systemui.keyguard.WakefulnessLifecycle
+import com.android.systemui.res.R
 import com.android.systemui.shade.ShadeViewController
 import com.android.systemui.shade.domain.interactor.PanelExpansionInteractor
 import com.android.systemui.shade.domain.interactor.ShadeLockscreenInteractor
 import com.android.systemui.statusbar.LiftReveal
-import com.android.systemui.statusbar.LightRevealEffect
 import com.android.systemui.statusbar.LightRevealScrim
 import com.android.systemui.statusbar.NotificationShadeWindowController
+import com.android.systemui.statusbar.PowerButtonReveal
 import com.android.systemui.statusbar.StatusBarStateControllerImpl
 import com.android.systemui.testKosmos
 import com.android.systemui.util.mockito.eq
@@ -73,7 +74,6 @@ class UnlockedScreenOffAnimationControllerTest : SysuiTestCase() {
     @Mock private lateinit var notifShadeWindowController: NotificationShadeWindowController
     @Mock private lateinit var lightRevealScrim: LightRevealScrim
     @Mock private lateinit var wakefulnessLifecycle: WakefulnessLifecycle
-    @Mock private lateinit var revealEffect: LightRevealEffect
     @Mock private lateinit var statusBarStateController: StatusBarStateControllerImpl
     @Mock private lateinit var interactionJankMonitor: InteractionJankMonitor
     @Mock private lateinit var powerManager: PowerManager
@@ -85,7 +85,6 @@ class UnlockedScreenOffAnimationControllerTest : SysuiTestCase() {
     @Before
     fun setUp() {
         MockitoAnnotations.initMocks(this)
-        `when`(lightRevealScrim.revealEffect).thenReturn(revealEffect)
         controller =
             UnlockedScreenOffAnimationController(
                 context,
@@ -226,6 +225,28 @@ class UnlockedScreenOffAnimationControllerTest : SysuiTestCase() {
         callbackCaptor.value.run()
 
         verify(shadeLockscreenInteractor, never()).showAodUi()
+    }
+
+    @Test
+    fun powerButtonSleep_withAod_usesPowerButtonPosition() {
+        DejankUtils.setImmediate(true)
+        try {
+            `when`(wakefulnessLifecycle.lastSleepReason)
+                .thenReturn(PowerManager.GO_TO_SLEEP_REASON_POWER_BUTTON)
+            `when`(dozeParameters.canControlUnlockedScreenOff()).thenReturn(true)
+            `when`(dozeParameters.isMinModeActive()).thenReturn(false)
+            `when`(displayStateInteractor.isDefaultDisplayOff).thenReturn(MutableStateFlow(false))
+
+            controller.startAnimation()
+
+            val powerButtonY =
+                context.resources
+                    .getDimensionPixelSize(R.dimen.physical_power_button_center_screen_location_y)
+                    .toFloat()
+            verify(lightRevealScrim).revealEffect = PowerButtonReveal(powerButtonY)
+        } finally {
+            DejankUtils.setImmediate(false)
+        }
     }
 
     @Test

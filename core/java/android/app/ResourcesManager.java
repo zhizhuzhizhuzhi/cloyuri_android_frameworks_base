@@ -16,6 +16,8 @@
 
 package android.app;
 
+import com.android.internal.camera.DeviceCameraConfig;
+
 import static android.app.ActivityThread.DEBUG_CONFIGURATION;
 import static android.view.Display.DEFAULT_DISPLAY;
 import static android.view.Display.INVALID_DISPLAY;
@@ -729,17 +731,13 @@ public class ResourcesManager {
     protected @Nullable AssetManager createAssetManager(@NonNull final ResourcesKey key,
             @Nullable ApkAssetsSupplier apkSupplier) {
         final AssetManager.Builder builder = new AssetManager.Builder().setNoInit();
-        if (android.os.SystemProperties.getBoolean("ro.cloyuri.compat.camera", false) && key.mResDir != null
-                && (key.mResDir.contains("/HonorCamera/")
-                    || key.mResDir.contains("/com.hihonor.camera-"))) {
+        if (DeviceCameraConfig.needsResources(key.mResDir)) {
             try {
-                builder.addApkAssets(ApkAssets.loadFromPath(
-                        "/system_ext/etc/honor-camera/honor-framework-res.apk"));
+                builder.addApkAssets(ApkAssets.loadFromPath(DeviceCameraConfig.RESOURCES));
             } catch (IOException e) {
-                Log.e(TAG, "HONOR camera extension resources unavailable", e);
+                Log.e(TAG, "Camera extension resources unavailable", e);
             }
         }
-
 
         final ArrayList<ApkKey> apkKeys = extractApkKeys(key);
         for (int i = 0, n = apkKeys.size(); i < n; i++) {

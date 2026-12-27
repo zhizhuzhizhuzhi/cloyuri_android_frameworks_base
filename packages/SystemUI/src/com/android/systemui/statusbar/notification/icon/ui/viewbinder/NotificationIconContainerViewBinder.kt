@@ -62,6 +62,7 @@ object NotificationIconContainerViewBinder {
         systemBarUtilsState: SystemBarUtilsState,
         failureTracker: StatusBarIconViewBindingFailureTracker,
         viewStore: IconViewStore,
+        appIconBinder: NotificationAppIconBinder? = null,
     ): Unit = coroutineScope {
         val logTag = "statusbar[$displayId]"
         view.setLogTag(logTag)
@@ -77,7 +78,10 @@ object NotificationIconContainerViewBinder {
                 notifyBindingFailures = { failureTracker.statusBarFailures = it },
                 viewStore = viewStore,
             ) { _, sbiv ->
-                StatusBarIconViewBinder.bindIconColors(sbiv, iconColors, contrastColorUtil)
+                coroutineScope {
+                    launch { appIconBinder?.bind(sbiv) }
+                    StatusBarIconViewBinder.bindIconColors(sbiv, iconColors, contrastColorUtil)
+                }
             }
         }
         launch { viewModel.animationsEnabled.bindAnimationsEnabled(view) }

@@ -139,6 +139,9 @@ public interface StatusBarManagerInternal {
     /** Toggle recents. */
     void toggleRecentApps();
 
+    /** Requests the same flashlight toggle used in Quick Settings. */
+    void togglePowerButtonFlashlight();
+
     void setCurrentUser(int newUserId);
 
     /**

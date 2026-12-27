@@ -8180,21 +8180,6 @@ public final class ActivityThread extends ClientTransactionHandler
 
         final IActivityManager mgr = ActivityManager.getService();
         final ContextImpl appContext = ContextImpl.createAppContext(this, data.info);
-        if (android.security.pif.PlayIntegritySpoofService.isTargetProcess(data.processName)
-                && ("com.google.android.gms".equals(data.appInfo.packageName)
-                || "com.android.vending".equals(data.appInfo.packageName))) {
-            android.security.pif.PlayIntegritySpoofService pif =
-                    android.security.pif.PlayIntegritySpoofService.getInstance();
-            if (pif.shouldSpoof(data.processName)) {
-                pif.spoofBuildFields(data.processName);
-                if (pif.isDroidGuard(data.processName)) {
-                    pif.spoofProperties();
-                    if (pif.isSpoofProviderEnabled()) pif.spoofProvider();
-                    if (pif.isSpoofSignatureEnabled()) pif.spoofSignature();
-                }
-            }
-        }
-
         mConfigurationController.updateLocaleListFromAppContext(appContext);
 
         // Initialize the default http proxy in this process.

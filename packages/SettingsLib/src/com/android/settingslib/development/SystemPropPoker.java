@@ -16,6 +16,7 @@
 
 package com.android.settingslib.development;
 
+import android.content.res.Resources;
 import android.os.AsyncTask;
 import android.os.IBinder;
 import android.os.Parcel;
@@ -26,7 +27,10 @@ import android.util.Log;
 import androidx.annotation.NonNull;
 import androidx.annotation.VisibleForTesting;
 
-public class SystemPropPoker  {
+import java.util.Arrays;
+import java.util.List;
+
+public class SystemPropPoker {
     private static final String TAG = "SystemPropPoker";
 
     private static final SystemPropPoker sInstance = new SystemPropPoker();
@@ -71,6 +75,12 @@ public class SystemPropPoker  {
             return ServiceManager.checkService(service);
         }
 
+        @VisibleForTesting
+        List<String> excludedServices() {
+            return Arrays.asList(Resources.getSystem().getStringArray(com.android.internal.R.array
+                    .config_systemPropertyNotificationExcludedServices));
+        }
+
         @Override
         protected Void doInBackground(Void... params) {
             String[] services = listServices();
@@ -78,7 +88,10 @@ public class SystemPropPoker  {
                 Log.e(TAG, "There are no services, how odd");
                 return null;
             }
+            final List<String> excluded = excludedServices();
             for (String service : services) {
+                // Some board-private binder endpoints do not accept framework transactions.
+                if (excluded.contains(service)) continue;
                 IBinder obj = checkService(service);
                 if (obj != null) {
                     Parcel data = Parcel.obtain();
@@ -89,8 +102,9 @@ public class SystemPropPoker  {
                     } catch (Exception e) {
                         Log.i(TAG, "Someone wrote a bad service '" + service
                                 + "' that doesn't like to be poked", e);
+                    } finally {
+                        data.recycle();
                     }
-                    data.recycle();
                 }
             }
             return null;

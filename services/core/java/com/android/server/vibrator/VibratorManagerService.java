@@ -652,7 +652,7 @@ public class VibratorManagerService extends IVibratorManagerService.Stub {
         }
         CombinedVibration vib = CombinedVibration.createParallel(effect);
         VibratorFrameworkStatsLogger.logPerformHapticsFeedbackIfKeyboard(uid, constant);
-        return vibrateWithoutPermissionCheck(uid, deviceId, opPkg, vib, attrs, reason, token);
+        return vibrateInternal(uid, deviceId, opPkg, vib, attrs, reason, token, constant);
     }
 
     /**
@@ -668,18 +668,20 @@ public class VibratorManagerService extends IVibratorManagerService.Stub {
         attrs = fixupVibrationAttributes(attrs, effect);
         mContext.enforceCallingOrSelfPermission(
                 android.Manifest.permission.VIBRATE, "vibrate");
-        return vibrateInternal(uid, deviceId, opPkg, effect, attrs, reason, token);
+        return vibrateInternal(uid, deviceId, opPkg, effect, attrs, reason, token,
+                HapticFeedbackConstants.NO_HAPTICS);
     }
 
     HalVibration vibrateWithoutPermissionCheck(int uid, int deviceId, String opPkg,
             @NonNull CombinedVibration effect, @NonNull VibrationAttributes attrs,
             String reason, IBinder token) {
-        return vibrateInternal(uid, deviceId, opPkg, effect, attrs, reason, token);
+        return vibrateInternal(uid, deviceId, opPkg, effect, attrs, reason, token,
+                HapticFeedbackConstants.NO_HAPTICS);
     }
 
     private HalVibration vibrateInternal(int uid, int deviceId, String opPkg,
             @NonNull CombinedVibration effect, @NonNull VibrationAttributes attrs,
-            String reason, IBinder token) {
+            String reason, IBinder token, int feedbackConstant) {
         CallerInfo callerInfo = new CallerInfo(attrs, uid, deviceId, opPkg, reason);
         if (token == null) {
             Slog.e(TAG, "token must not be null");
@@ -701,6 +703,7 @@ public class VibratorManagerService extends IVibratorManagerService.Stub {
         // Create Vibration.Stats as close to the received request as possible, for tracking.
         SingleVibrationSession session = new SingleVibrationSession(token, callerInfo, effect);
         HalVibration vib = session.getVibration();
+        vib.feedbackConstant = feedbackConstant;
         if (!Flags.removeHidlSupport()) {
             vib.fillFallbacks(mVibrationSettings::getFallbackEffect);
         }

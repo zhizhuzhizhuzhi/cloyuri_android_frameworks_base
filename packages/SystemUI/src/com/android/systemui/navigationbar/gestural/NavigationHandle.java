@@ -99,9 +99,16 @@ public class NavigationHandle extends View implements ButtonInterface {
         }
     }
 
+    /** The hide-hint overlay removes only the visible inset, not the gesture frame. */
+    protected final boolean isHintHidden() {
+        return getResources().getDimensionPixelSize(
+                com.android.internal.R.dimen.navigation_bar_height) == 0;
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
+        if (isHintHidden()) return;
 
         // Draw that bar
         int navHeight = getHeight();

@@ -16,6 +16,8 @@
 
 package com.android.server.display;
 
+import com.android.server.cloyuri.DeviceHardware;
+
 import static com.android.internal.display.BrightnessUtils.INVALID_BRIGHTNESS_IN_CONFIG;
 import static com.android.server.display.BrightnessMappingStrategy.INVALID_NITS;
 import static com.android.server.display.utils.DeviceConfigParsingUtils.ambientBrightnessThresholdsIntToFloat;
@@ -1276,9 +1278,9 @@ public class DisplayDeviceConfig {
      * @return true if there is sdrHdrRatioMap, false otherwise.
      */
     public boolean hasSdrToHdrRatioSpline() {
-        // HD217 uses hdrBrightnessConfig without legacy highBrightnessMode.
+        // Panels with independent transfer curves can omit legacy highBrightnessMode.
         // Publish the live display/SDR nits ratio for HDR windows as well as video.
-        if ("HONOR WIN HD217 stock brightness".equals(mName)
+        if (DeviceHardware.get().hdrRatio(mName, false) != null
                 && mHdrBrightnessData != null && mHdrBrightnessData.sdrToHdrRatioSpline != null) {
             return true;
         }
@@ -2885,11 +2887,17 @@ public class DisplayDeviceConfig {
         }
     }
 
+    private float resourceRampRate(int id) {
+        int units = mContext.getResources().getInteger(id);
+        float rate = BrightnessSynchronizer.brightnessIntToFloat(units);
+        if (units <= 0) return rate;
+        float panelRate = DeviceHardware.get().panelRampRate(units, rate);
+        return Float.isFinite(panelRate) && panelRate > 0f && panelRate <= 1f ? panelRate : rate;
+    }
+
     private void loadBrightnessRampsFromConfigXml() {
-        mBrightnessRampFastIncrease = BrightnessSynchronizer.brightnessIntToFloat(
-                mContext.getResources().getInteger(R.integer.config_brightness_ramp_rate_fast));
-        mBrightnessRampSlowIncrease = BrightnessSynchronizer.brightnessIntToFloat(
-                mContext.getResources().getInteger(R.integer.config_brightness_ramp_rate_slow));
+        mBrightnessRampFastIncrease = resourceRampRate(R.integer.config_brightness_ramp_rate_fast);
+        mBrightnessRampSlowIncrease = resourceRampRate(R.integer.config_brightness_ramp_rate_slow);
         // config.xml uses the same values for both increasing and decreasing brightness
         // transitions so we assign them to the same values here.
         mBrightnessRampFastDecrease = mBrightnessRampFastIncrease;

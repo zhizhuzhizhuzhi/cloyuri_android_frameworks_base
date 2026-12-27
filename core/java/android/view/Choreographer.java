@@ -859,6 +859,20 @@ public final class Choreographer {
         }
     }
 
+    private static final boolean ADJUST_QUEUE_RECOVERY =
+            android.os.SystemProperties.getBoolean("ro.cloyuri.compat.queue_recovery", false);
+
+    // Queue recovery offsets animation time by one vsync. Keep that
+    // offset out of input resampling, without changing the animation clock.
+    long getBatchedInputTimeNanos(FrameData data) {
+        final long frameTime = data.getFrameTimeNanos();
+        if (ADJUST_QUEUE_RECOVERY && mBufferStuffingState.isRecovering
+                && mLastFrameIntervalNanos > 0 && data == mFrameData) {
+            return Math.max(frameTime, mLastNoOffsetFrameTimeNanos);
+        }
+        return frameTime;
+    }
+
     /**
      * Like {@link #getLastFrameTimeNanos}, but always returns the last frame time, not matter
      * whether callbacks are currently running.
@@ -926,7 +940,12 @@ public final class Choreographer {
         if (!mFrameScheduled) {
             mFrameScheduled = true;
 // QTI_BEGIN: 2020-06-15: Core: Pre-rendering AOSP part
-            if (ScrollOptimizer.shouldUseVsync(USE_VSYNC)) {
+            // Pre-rendering into a blocked queue defeats buffer stuffing
+            // recovery. Keep real vsyncs until Choreographer ends recovery.
+            if (ScrollOptimizer.shouldUseVsync(USE_VSYNC)
+                    || (USE_VSYNC && ADJUST_QUEUE_RECOVERY
+                            && (mBufferStuffingState.isStuffed.get()
+                                    || mBufferStuffingState.isRecovering))) {
 // QTI_END: 2020-06-15: Core: Pre-rendering AOSP part
                 if (DEBUG_FRAMES) {
                     Log.d(TAG, "Scheduling next frame on vsync.");

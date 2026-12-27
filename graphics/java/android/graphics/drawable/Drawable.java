@@ -46,10 +46,19 @@ import android.graphics.Rect;
 import android.graphics.Region;
 import android.graphics.Xfermode;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.Process;
+import android.os.SystemClock;
 import android.os.Trace;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
+import android.system.StructStat;
 import android.util.AttributeSet;
 import android.util.DisplayMetrics;
 import android.util.Log;
+import android.util.LruCache;
 import android.util.StateSet;
 import android.util.TypedValue;
 import android.util.Xml;
@@ -60,9 +69,12 @@ import com.android.internal.R;
 import org.xmlpull.v1.XmlPullParser;
 import org.xmlpull.v1.XmlPullParserException;
 
+import java.io.ByteArrayInputStream;
+import java.io.FileDescriptor;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.lang.ref.WeakReference;
 import java.util.Arrays;
 
@@ -1408,6 +1420,149 @@ public abstract class Drawable {
     }
 
     /**
+     * Process-local, main-thread-only reuse of small software PNGs opened by path.
+     * First sightings use the normal decoder. Path hashes only select candidates.
+     * Always open the requested file and compare the complete encoded bytes before
+     * reusing any pixels. Never expose the cached bitmap or retain a caller-owned Drawable.
+     */
+    private static final class PngReuse implements Runnable {
+        private static final int MAX_ENCODED = 128 * 1024;
+        private static final int MAX_SIDE = 512;
+        private static final int IDLE_MS = 5000;
+        private static final int ENTRY_OVERHEAD = 512;
+        private static final int MAX_BYTES = (int) Math.min(4L << 20,
+                Runtime.getRuntime().maxMemory() / 64);
+        private static final byte[] PNG = {(byte) 137, 80, 78, 71, 13, 10, 26, 10};
+        private static final byte[] END = {0, 0, 0, 0, 73, 69, 78, 68,
+                (byte) 174, 66, 96, (byte) 130};
+
+        // Lazily allocate on the app main looper. Never retain a path or Context.
+        private static PngReuse sInstance;
+        private final int[] mRecent = new int[24];
+        private final long[] mSeen = new long[mRecent.length];
+        private int mNext;
+        private final Handler mHandler = new Handler(Looper.getMainLooper());
+        private long mLastUse;
+        private final LruCache<Integer, Entry> mCache = new LruCache<>(MAX_BYTES) {
+            @Override
+            protected int sizeOf(Integer key, Entry value) {
+                return value.png.length + value.bitmap.getAllocationByteCount() + ENTRY_OVERHEAD;
+            }
+
+            @Override
+            protected void entryRemoved(boolean evicted, Integer key, Entry old, Entry replacement) {
+                old.bitmap.recycle();
+            }
+        };
+
+        private static final class Entry {
+            final byte[] png;
+            final Bitmap bitmap;
+
+            Entry(byte[] encoded, Bitmap pixels) {
+                png = encoded;
+                bitmap = pixels;
+            }
+        }
+
+        @Override
+        public void run() {
+            long left = IDLE_MS - (SystemClock.uptimeMillis() - mLastUse);
+            if (left > 0 && mHandler.postDelayed(this, left)) return;
+            mCache.evictAll();
+            if (sInstance == this) sInstance = null;
+        }
+
+        static Drawable load(String path, FileInputStream stream) throws IOException {
+            long now = SystemClock.uptimeMillis();
+            if (sInstance == null) {
+                PngReuse cache = new PngReuse();
+                if (!cache.mHandler.postDelayed(cache, IDLE_MS)) {
+                    return getBitmapDrawable(null, null, stream);
+                }
+                sInstance = cache;
+            }
+            return sInstance.read(path.hashCode(), stream, now);
+        }
+
+        private boolean repeated(int key, long now) {
+            for (int i = 0; i < mRecent.length; i++) {
+                if (mSeen[i] != 0 && mRecent[i] == key) {
+                    boolean recent = now - mSeen[i] < IDLE_MS;
+                    mSeen[i] = now;
+                    return recent;
+                }
+            }
+            mRecent[mNext] = key;
+            mSeen[mNext] = now;
+            mNext = (mNext + 1) % mRecent.length;
+            return false;
+        }
+
+        private static byte[] snapshot(FileInputStream stream) throws IOException {
+            try {
+                FileDescriptor fd = stream.getFD();
+                StructStat st = Os.fstat(fd);
+                if (!OsConstants.S_ISREG(st.st_mode) || st.st_size < 33
+                        || st.st_size > MAX_ENCODED) return null;
+                int length = (int) st.st_size;
+                // A short read or a growing file falls back with the stream at offset zero.
+                byte[] bytes = new byte[length + 1];
+                if (Os.pread(fd, bytes, 0, bytes.length, 0) != length) return null;
+                for (int i = 0; i < PNG.length; i++) {
+                    if (bytes[i] != PNG[i]) return null;
+                }
+                // Leave partial source handling to the original decoder.
+                for (int i = 0; i < END.length; i++) {
+                    if (bytes[length - END.length + i] != END[i]) return null;
+                }
+                return bytes;
+            } catch (ErrnoException | InterruptedIOException unavailable) {
+                return null;
+            }
+        }
+
+        private Drawable read(int key, FileInputStream stream, long now) throws IOException {
+            mLastUse = now;
+            if (!repeated(key, now)) return getBitmapDrawable(null, null, stream);
+            byte[] bytes = snapshot(stream);
+            if (bytes == null) return getBitmapDrawable(null, null, stream);
+
+            Entry entry = mCache.get(key);
+            if (entry != null && Arrays.equals(entry.png, bytes)) {
+                Trace.traceBegin(Trace.TRACE_TAG_RESOURCES, "Drawable#reusePng");
+                try {
+                    Bitmap fresh = entry.bitmap.copy(Bitmap.Config.ARGB_8888, false);
+                    if (fresh != null) return new BitmapDrawable(null, fresh);
+                } finally {
+                    Trace.traceEnd(Trace.TRACE_TAG_RESOURCES);
+                }
+            }
+
+            // Decode exactly the snapshot that will be compared on the next call.
+            Drawable result = getBitmapDrawable(null, null,
+                    new ByteArrayInputStream(bytes, 0, bytes.length - 1));
+            if (!(result instanceof BitmapDrawable)) return result;
+            Bitmap bitmap = ((BitmapDrawable) result).getBitmap();
+            if (bitmap == null || bitmap.isMutable() || bitmap.getConfig() != Bitmap.Config.ARGB_8888
+                    || bitmap.getWidth() > MAX_SIDE || bitmap.getHeight() > MAX_SIDE
+                    || bitmap.getNinePatchChunk() != null || bitmap.hasGainmap()
+                    || bitmap.getColorSpace() == null || !bitmap.getColorSpace().isSrgb()
+                    || bitmap.getAllocationByteCount() + bytes.length + ENTRY_OVERHEAD > MAX_BYTES) {
+                return result;
+            }
+            try {
+                Bitmap privateCopy = bitmap.copy(Bitmap.Config.ARGB_8888, false);
+                if (privateCopy != null) mCache.put(key, new Entry(bytes, privateCopy));
+            } catch (OutOfMemoryError noRoomForCache) {
+                // This copy is optional. Preserve the successfully decoded drawable.
+                mCache.evictAll();
+            }
+            return result;
+        }
+    }
+
+    /**
      * Create a drawable from file path name.
      */
     public static @Nullable Drawable createFromPath(String pathName) {
@@ -1417,6 +1572,12 @@ public abstract class Drawable {
 
         Trace.traceBegin(Trace.TRACE_TAG_RESOURCES, pathName);
         try (FileInputStream stream = new FileInputStream(pathName)) {
+            if (pathName.regionMatches(true, pathName.length() - 4, ".png", 0, 4)
+                    && Looper.myLooper() != null && Looper.myLooper() == Looper.getMainLooper()
+                    && Process.isApplicationUid(Process.myUid())
+                    && !android.app.ActivityManager.isLowRamDeviceStatic()) {
+                return PngReuse.load(pathName, stream);
+            }
             return getBitmapDrawable(null, null, stream);
         } catch(IOException e) {
             // Do nothing; we will just return null if the FileInputStream had an error

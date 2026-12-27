@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Products can override these defaults through framework overlays. -->
+    <!-- Common features are selected in the ROM overlay. Board overlays supply
+         hardware capabilities, service components and calibration only. -->
     <bool name="config_cloyuriThreeFingerScreenshotSupported">false</bool>
     <!-- Settings filters radio options using the runtime SoftApCapability. -->
     <bool name="config_cloyuriAdvancedHotspotSupported">true</bool>
@@ -10,8 +11,9 @@
     <java-symbol type="bool" name="config_cloyuriAdvancedHotspotSupported" />
     <java-symbol type="string" name="config_cloyuriDcDimmingService" />
 
-    <!-- Visual and performance tuning declared by device overlays. -->
+    <!-- Panel geometry is calibrated by the device. -->
     <integer name="config_cloyuriUdfpsBackgroundScalePercent">100</integer>
+    <!-- UI defaults for a base platform without the ROM overlay. -->
     <bool name="config_cloyuriGlobalBlurPreferenceEnabled">false</bool>
     <integer name="config_cloyuriOverviewTaskPoolInitialSize">10</integer>
     <bool name="config_cloyuriSkipScreenshotOnHomeGesture">false</bool>
@@ -25,4 +27,17 @@
     <!-- Packages whose windows must follow the system brightness policy. -->
     <string-array name="config_cloyuriIgnoreWindowBrightnessPackages" translatable="false" />
     <java-symbol type="array" name="config_cloyuriIgnoreWindowBrightnessPackages" />
+    <string name="config_cloyuriPocketMotionService" translatable="false"></string>
+    <java-symbol type="string" name="config_cloyuriPocketMotionService" />
+    <bool name="config_cloyuriTiltPickup">false</bool>
+    <java-symbol type="bool" name="config_cloyuriTiltPickup" />
+    <integer name="config_cloyuriCameraCenterPercent">50</integer>
+    <java-symbol type="integer" name="config_cloyuriCameraCenterPercent" />
+    <!-- Per-platform integration contracts. Only boards with the matching HAL opt in. -->
+    <bool name="config_enableImeTouchBoost">false</bool>
+    <java-symbol type="bool" name="config_enableImeTouchBoost" />
+    <string-array name="config_systemPropertyNotificationExcludedServices" translatable="false" />
+    <java-symbol type="array" name="config_systemPropertyNotificationExcludedServices" />
+    <string-array name="config_cloyuriDevicePinnerFiles" translatable="false" />
+    <java-symbol type="array" name="config_cloyuriDevicePinnerFiles" />
 </resources>

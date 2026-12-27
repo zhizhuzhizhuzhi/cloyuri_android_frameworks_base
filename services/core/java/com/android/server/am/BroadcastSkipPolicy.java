@@ -121,6 +121,13 @@ public class BroadcastSkipPolicy {
                 info.activityInfo.applicationInfo.packageName,
                 info.activityInfo.name);
         final int receiverUid = info.activityInfo.getUid();
+        if (AppAutoStartPolicy.covers(r.intent.getAction())) {
+            final AppAutoStartPolicy policy = com.android.server.LocalServices.getService(
+                    AppAutoStartPolicy.class);
+            if (policy != null && policy.isBlocked(info.activityInfo.applicationInfo, receiverUid)) {
+                return "Auto-start disabled by user for " + component.getPackageName();
+            }
+        }
 
         if (brOptions != null &&
                 (info.activityInfo.applicationInfo.targetSdkVersion

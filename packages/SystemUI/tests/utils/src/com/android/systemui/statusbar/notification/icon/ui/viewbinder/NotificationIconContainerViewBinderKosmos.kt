@@ -30,6 +30,7 @@ val Kosmos.notificationIconContainerShelfViewBinder by Fixture {
         systemBarUtilsState,
         statusBarIconViewBindingFailureTracker,
         shelfNotificationIconViewStore,
+        org.mockito.kotlin.mock(),
     )
 }
 

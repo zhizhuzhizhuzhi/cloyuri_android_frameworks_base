@@ -61,6 +61,7 @@ import android.hardware.usb.UsbOperationInternal;
 import android.hardware.usb.UsbPort;
 import android.hardware.usb.UsbPortStatus;
 import android.os.Binder;
+import android.os.IBinder;
 import android.os.Bundle;
 import android.os.HandlerExecutor;
 import android.os.Looper;
@@ -169,6 +170,7 @@ public class UsbService extends IUsbManager.Stub {
     private final DevicePolicyManagerInternal mDevicePolicyManagerInternal;
 
     private UsbDeviceManager mDeviceManager;
+    private final UsbPeripheralSession mPeripheralSession = new UsbPeripheralSession();
     private UsbHostManager mHostManager;
     private UsbPortManager mPortManager;
     private Usb4Manager mUsb4Manager;
@@ -946,7 +948,28 @@ public class UsbService extends IUsbManager.Stub {
         setCurrentFunctions_enforcePermission();
         Preconditions.checkArgument(UsbManager.areSettableFunctions(functions));
         Preconditions.checkState(mDeviceManager != null);
-        mDeviceManager.setCurrentFunctions(functions, operationId);
+        mPeripheralSession.replaceWith(
+                () -> mDeviceManager.setCurrentFunctions(functions, operationId));
+    }
+
+    @android.annotation.EnforcePermission(android.Manifest.permission.MANAGE_USB)
+    @Override
+    public boolean setSessionPeripheral(IBinder token, long functions, int operationId) {
+        setSessionPeripheral_enforcePermission();
+        if (Binder.getCallingUid() != android.os.Process.SYSTEM_UID
+                || !mContext.getResources().getBoolean(
+                        com.android.internal.R.bool.config_usbSessionPeripherals)) {
+            throw new SecurityException("USB peripheral mode is unavailable");
+        }
+        Preconditions.checkNotNull(token);
+        Preconditions.checkState(mDeviceManager != null);
+        if (functions == UsbManager.FUNCTION_NONE) {
+            return mPeripheralSession.finish(token);
+        }
+        Preconditions.checkArgument(UsbManager.isSessionPeripheral(functions));
+        return mPeripheralSession.start(token,
+                () -> mDeviceManager.setCurrentFunctions(functions, operationId),
+                () -> mDeviceManager.setCurrentFunctions(UsbManager.FUNCTION_NONE, operationId));
     }
 
     @Override

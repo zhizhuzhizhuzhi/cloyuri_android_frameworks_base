@@ -69,6 +69,10 @@ constructor(
         listening: () -> Boolean,
         enableRevealEffect: Boolean,
     ) {
+        if (LocalContinuousQs.current) {
+            with(delegateGridLayout) { TileGrid(tiles, modifier, listening, enableRevealEffect) }
+            return
+        }
         val viewModel =
             rememberViewModel(traceName = "PaginatedGridLayout-TileGrid") {
                 viewModelFactory.create()

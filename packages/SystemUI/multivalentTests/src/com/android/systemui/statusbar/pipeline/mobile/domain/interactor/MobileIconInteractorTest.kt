@@ -46,6 +46,7 @@ import com.android.systemui.util.mockito.any
 import com.android.systemui.util.mockito.mock
 import com.android.systemui.util.mockito.whenever
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.test.TestScope
@@ -75,18 +76,60 @@ class MobileIconInteractorTest : MobileIconInteractorTestBase() {
             connectionRepository,
             context,
             overrides,
-// QTI_BEGIN: 2025-04-07: Data: SystemUI: Readapt Mobile Icon Features For Kairos(2/2)
-            mock(),
-            mock(),
-            mock(),
-            mock(),
-            mock(),
-            mock(),
-            mock(),
-            mock(),
-            mock(),
-// QTI_END: 2025-04-07: Data: SystemUI: Readapt Mobile Icon Features For Kairos(2/2)
+            alwaysUseRsrpLevelForLte = mobileIconsInteractor.alwaysUseRsrpLevelForLte,
+            hideNoInternetState = mobileIconsInteractor.hideNoInternetState,
+            networkTypeIconCustomizationFlow = mobileIconsInteractor.networkTypeIconCustomization,
+            showVolteIcon = mobileIconsInteractor.showVolteIcon,
+            showVowifiIcon = mobileIconsInteractor.showVowifiIcon,
+            defaultDataSubId = mobileIconsInteractor.defaultDataSubId,
+            ddsIcon = MutableStateFlow(null),
+            crossSimdisplaySingnalLevel = MutableStateFlow(false),
+            carrierNameCustomization = mock(),
         )
+
+    @Test
+    fun cellBasedIcon_disabledSubscriptionFollowsCarrierPolicy() =
+        testScope.runTest {
+            connectionRepository.isNonTerrestrial.value = false
+            connectionRepository.primaryLevel.value = 1
+            connectionRepository.setDataEnabled(false)
+            val latest by collectLastValue(underTest.signalLevelIcon)
+            fun icon() = latest as SignalIconModel.CellularTypeIconModel.Cellular
+
+            // Another SIM can have working mobile data while this subscription is disabled.
+            assertThat(mobileIconsInteractor.activeDataConnectionHasDataEnabled.value).isTrue()
+            assertThat(icon().level).isEqualTo(1)
+            assertThat(icon().showExclamationMark).isTrue()
+            mobileIconsInteractor.hideNoInternetState.value = true
+            assertThat(icon().level).isEqualTo(1)
+            assertThat(icon().showExclamationMark).isFalse()
+
+            connectionRepository.setDataEnabled(true)
+            mobileIconsInteractor.hideNoInternetState.value = false
+            assertThat(icon().showExclamationMark).isFalse()
+        }
+
+    @Test
+    fun cellBasedIcon_failureFollowsSubscriptionAndCarrierPolicy() =
+        testScope.runTest {
+            connectionRepository.isNonTerrestrial.value = false
+            val latest by collectLastValue(underTest.signalLevelIcon)
+            fun hasError() =
+                (latest as SignalIconModel.CellularTypeIconModel.Cellular).showExclamationMark
+
+            connectionRepository.isConnectionFailed.value = true
+            assertThat(hasError()).isFalse()
+            connectionRepository.dataConnectionState.value = DataConnectionState.Connected
+            assertThat(hasError()).isTrue()
+
+            mobileIconsInteractor.hideNoInternetState.value = true
+            assertThat(hasError()).isFalse()
+            mobileIconsInteractor.hideNoInternetState.value = false
+            assertThat(hasError()).isTrue()
+
+            connectionRepository.isConnectionFailed.value = false
+            assertThat(hasError()).isFalse()
+        }
 }
 
 abstract class MobileIconInteractorTestBase : SysuiTestCase() {
@@ -591,8 +634,7 @@ abstract class MobileIconInteractorTestBase : SysuiTestCase() {
             connectionRepository.isNonTerrestrial.value = false
             connectionRepository.isInService.value = true
             connectionRepository.primaryLevel.value = 1
-            connectionRepository.setDataEnabled(false)
-            connectionRepository.isNonTerrestrial.value = false
+            connectionRepository.setDataEnabled(true)
 
             var latest: SignalIconModel.CellularTypeIconModel.Cellular? = null
             val job =
@@ -649,6 +691,7 @@ abstract class MobileIconInteractorTestBase : SysuiTestCase() {
         testScope.runTest {
             connectionRepository.isNonTerrestrial.value = false
             mobileIconsInteractor.activeDataConnectionHasDataEnabled.value = false
+            connectionRepository.setDataEnabled(false)
 
             var latest: SignalIconModel.CellularTypeIconModel.Cellular? = null
             val job =
@@ -666,6 +709,8 @@ abstract class MobileIconInteractorTestBase : SysuiTestCase() {
         testScope.runTest {
             connectionRepository.isNonTerrestrial.value = false
             mobileIconsInteractor.isDefaultConnectionFailed.value = true
+            connectionRepository.dataConnectionState.value = DataConnectionState.Connected
+            connectionRepository.isConnectionFailed.value = true
 
             var latest: SignalIconModel.CellularTypeIconModel.Cellular? = null
             val job =
@@ -685,6 +730,9 @@ abstract class MobileIconInteractorTestBase : SysuiTestCase() {
             connectionRepository.isInService.value = true
             mobileIconsInteractor.activeDataConnectionHasDataEnabled.value = true
             mobileIconsInteractor.isDefaultConnectionFailed.value = false
+            connectionRepository.setDataEnabled(true)
+            connectionRepository.dataConnectionState.value = DataConnectionState.Connected
+            connectionRepository.isConnectionFailed.value = false
 
             var latest: SignalIconModel.CellularTypeIconModel.Cellular? = null
             val job =
